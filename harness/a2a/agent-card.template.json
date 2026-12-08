@@ -1,0 +1,22 @@
+{
+  "protocolVersion": "0.3.0",
+  "name": "<agent-name>",
+  "description": "<agent-description>",
+  "url": "http://127.0.0.1:8000/a2a",
+  "preferredTransport": "JSONRPC",
+  "version": "0.1.0",
+  "capabilities": {
+    "streaming": false,
+    "pushNotifications": false
+  },
+  "defaultInputModes": ["text/plain"],
+  "defaultOutputModes": ["text/plain"],
+  "skills": [
+    {
+      "id": "<capability-id>",
+      "name": "<capability-name>",
+      "description": "<capability-description>",
+      "tags": ["<capability-tag>"]
+    }
+  ]
+}

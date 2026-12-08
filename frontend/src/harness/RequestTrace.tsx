@@ -1,0 +1,74 @@
+import { useEffect, useState } from 'react'
+import { ListTree } from 'lucide-react'
+
+type Trace = {
+  request_id: string
+  status: 'running' | 'succeeded' | 'failed'
+  http_status: number | null
+  steps: { elapsed_ms: number; function: string; detail: string }[]
+}
+
+export type PromptRequestState = {
+  id: string
+  status: 'sending' | 'succeeded' | 'failed'
+  elapsedMs?: number
+}
+
+export function RequestTrace({ endpoint, current }: { endpoint: string; current: PromptRequestState | null }) {
+  const [checkedId, setCheckedId] = useState<string | null>(null)
+  const [trace, setTrace] = useState<Trace | null>(null)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    let timer: number | undefined
+
+    async function load() {
+      let shouldPoll = current?.status === 'sending'
+      try {
+        const response = await fetch(`${endpoint}/trace`, { signal: controller.signal, cache: 'no-store' })
+        if (response.ok && response.headers.get('content-type')?.includes('application/json')) {
+          const latest: Trace | null = await response.json()
+          if (!controller.signal.aborted) {
+            setTrace(latest)
+            shouldPoll ||= !current && latest?.status === 'running'
+          }
+        }
+      } catch {
+        // The prompt request reports its own network error.
+      }
+      if (!controller.signal.aborted) {
+        if (!shouldPoll && current) setCheckedId(current.id)
+        if (shouldPoll) timer = window.setTimeout(load, 400)
+      }
+    }
+    void load()
+    return () => {
+      controller.abort()
+      window.clearTimeout(timer)
+    }
+  }, [endpoint, current])
+
+  const matching = current && trace?.request_id !== current.id ? null : trace
+  const id = current?.id ?? matching?.request_id
+  const status = current?.status === 'failed' ? 'failed' : matching?.status ?? current?.status
+  if (!id) return null
+
+  return (
+    <section className="request-trace" aria-label="Ollama request trace">
+      <h3><ListTree size={15} /> Ollama request trace</h3>
+      <div className="trace-status" role="status">
+        <strong className={status === 'failed' ? 'harness-error' : undefined}>{status}</strong>
+        {matching?.http_status && <span>HTTP {matching.http_status}</span>}
+        {current?.elapsedMs !== undefined && <span>{current.elapsedMs} ms round trip</span>}
+      </div>
+      <code className="trace-id" title="Request ID">{id}</code>
+      {!matching && <p>{status === 'sending' ? 'Waiting for the bridge…' : checkedId === id ? 'No bridge trace was recorded for this request.' : 'Loading the bridge trace…'}</p>}
+      {matching && <ol>{matching.steps.map((step, index) => (
+        <li key={index}>
+          <span className="trace-time">+{step.elapsed_ms} ms</span>
+          <div><code>{step.function}</code><p>{step.detail}</p></div>
+        </li>
+      ))}</ol>}
+    </section>
+  )
+}

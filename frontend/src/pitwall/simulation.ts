@@ -1,0 +1,113 @@
+import { createStore } from 'zustand/vanilla'
+
+type Status = 'running' | 'complete'
+type Event = { message: string; elapsedMs: number; kind: 'task' | 'send' | 'review' | 'reply' | 'result' }
+type RunSummary = {
+  agent: string
+  delegated: number
+  received: number
+  takeaway: string
+  evidence?: string
+}
+
+export const demoQuestion = 'Can we stay out for five more laps?'
+
+const fuelRemaining = 11.4
+const fuelPerLap = 2.5
+const fullLaps = Math.floor(fuelRemaining / fuelPerLap)
+const fuelEvidence = `${fuelRemaining} L left · ${fuelPerLap} L per lap`
+const pitRecommendation = `Pit within ${fullLaps} laps.`
+
+const sampleResults: Partial<Record<string, string>> = {
+  engineer: 'The driver asked for a five-lap fuel check.',
+  telemetry: 'Last lap: 1:42.8, 0.6 seconds slower than the stint best.',
+  strategy: `${fuelEvidence}. ${pitRecommendation}`,
+}
+
+type SimulationGraph = {
+  nodes: { id: string; data: { name: string; kind: string } }[]
+  edges: { id: string; source: string; target: string }[]
+}
+
+type Simulation = {
+  summary: RunSummary | null
+  running: boolean
+  phase: 'Request received' | 'Delegating tasks' | 'Reviewing data' | 'Reading replies' | null
+  events: Event[]
+  agents: Record<string, Status>
+  links: Record<string, Status>
+  run: (workspace: SimulationGraph, startId: string) => Promise<void>
+  clear: () => void
+}
+
+const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+
+export const simulation = createStore<Simulation>((set, get) => ({
+  running: false,
+  summary: null,
+  phase: null,
+  events: [],
+  agents: {},
+  links: {},
+  clear: () => {
+    if (!get().running) set({ events: [], agents: {}, links: {}, summary: null })
+  },
+  run: async ({ nodes, edges }, startId) => {
+    const start = nodes.find((node) => node.id === startId)
+    if (!start || get().running) return
+    const targets = new Map(nodes.map(({ id, data }) => [id, data]))
+    const startName = start.data.name.trim() || 'Untitled agent'
+    const targetName = (id: string) => targets.get(id)?.name.trim() || 'Untitled agent'
+    const routes = edges.filter(({ source, target }) => source === startId && targets.has(target))
+    const startedAt = performance.now()
+    function log(kind: Event['kind'], message: string) {
+      const elapsedMs = Math.round(performance.now() - startedAt)
+      set(({ events }) => ({ events: [...events, { message, elapsedMs, kind }] }))
+    }
+
+    const summary: RunSummary = { agent: startName, delegated: routes.length, received: 0, takeaway: '' }
+    set({ running: true, phase: 'Request received', summary, events: [], agents: { [startId]: 'running' }, links: {} })
+    log('task', `${startName} received the driver’s question`)
+    await wait(600)
+
+    if (routes.length > 0) set({ phase: 'Delegating tasks' })
+    for (const { id, target } of routes) {
+      log('send', `${startName} → ${targetName(target)} · Sent the driver’s request`)
+      set(({ agents, links }) => ({
+        agents: { ...agents, [target]: 'running' }, links: { ...links, [id]: 'running' },
+      }))
+    }
+
+    await wait(600)
+    set({ phase: 'Reviewing data' })
+    if (routes.length === 0) log('review', `${startName} · Reviewed the request directly`)
+    for (const { target } of routes) {
+      log('review', `${targetName(target)} · Reviewing the request`)
+    }
+    await wait(950)
+    if (routes.length > 0) set({ phase: 'Reading replies' })
+    for (const { id, target } of routes) {
+      log('reply', `${targetName(target)} → ${startName} · ${sampleResults[targets.get(target)?.kind ?? ''] ?? 'Sample task received and reviewed.'}`)
+      set(({ agents, links }) => ({
+        agents: { ...agents, [target]: 'complete' }, links: { ...links, [id]: 'complete' },
+      }))
+    }
+
+    if (routes.length > 0) {
+      set({ summary: { ...summary, received: routes.length } })
+      await wait(650)
+      log('review', `${startName} · Reviewed ${routes.length} sample replies`)
+    } else {
+      log('result', `${startName} · ${sampleResults[start.data.kind] ?? 'Sample task received and reviewed.'}`)
+    }
+    log('result', `${startName} completed the simulation`)
+    const hasStrategy = start.data.kind === 'strategy' || routes.some(({ target }) => targets.get(target)?.kind === 'strategy')
+    const takeaway = hasStrategy ? pitRecommendation : 'No fuel estimate in this run.'
+    set(({ agents }) => ({
+      running: false,
+      phase: null,
+      summary: { ...summary, received: routes.length, takeaway, evidence: hasStrategy ? fuelEvidence : undefined },
+      agents: { ...agents, [startId]: 'complete' },
+    }))
+  },
+}))

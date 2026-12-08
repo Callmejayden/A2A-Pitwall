@@ -1,0 +1,34 @@
+.activity { grid-column: 1 / -1; border-top: 1px solid var(--line); background: #19191c; }
+.activity-header { padding: 0 18px; height: 42px; display: flex; align-items: center; justify-content: space-between; }
+.activity-header button { display: flex; gap: 8px; align-items: center; font-size: 12px; }
+.activity-header svg { color: var(--muted); }
+.event-count { font-size: 11px; color: var(--muted); padding: 0 5px; background: #323035; border-radius: 4px; }
+.activity-content { height: clamp(126px, 23vh, 218px); overflow: auto; }
+.activity-empty { height: 100%; display: flex; align-items: center; gap: 12px; justify-content: center; color: var(--muted); }
+.activity-empty strong { color: #ddd7d2; font-size: 12px; }
+.event { display: grid; grid-template-columns: 62px 48px minmax(0, 1fr); gap: 8px; padding: 5px 20px; border-bottom: 1px solid #2a292d; font-size: 12px; }
+.event time, .event-kind { color: var(--muted); }
+.event-kind.result { color: #97d5af; }
+.event-kind.send { color: var(--orange); }
+.event-kind.review { color: #a8c6f0; }
+.event-kind.reply { color: #97d5af; }
+.activity-body { display: grid; grid-template-columns: minmax(235px, 27%) minmax(0, 1fr); border-top: 1px solid var(--line); }
+.run-summary { display: grid; align-content: center; gap: 4px; padding: 12px 20px; border-right: 1px solid var(--line); }
+.run-summary > span { color: var(--orange); font-size: 11px; }
+.run-summary > strong { font-size: 17px; line-height: 1.3; }
+.run-summary[data-complete="true"] > span { color: #97d5af; }
+.run-summary > p { font-size: 13px; }
+.event-kind { text-transform: capitalize; }
+
+@media (max-width: 760px) {
+  .activity { grid-column: 1; }
+}
+
+@media (max-width: 620px) {
+  .activity-body { grid-template-columns: minmax(0, 1fr); }
+  .event { grid-template-columns: 50px 42px minmax(0, 1fr); padding-inline: 10px; }
+  .run-summary { border-right: 0; border-bottom: 1px solid var(--line); }
+}
+
+.react-flow__edge.link-running path.react-flow__edge-path { stroke: var(--orange); }
+.react-flow__edge.link-complete path.react-flow__edge-path { stroke: #83c8a0; }
