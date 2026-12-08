@@ -1,0 +1,93 @@
+# Nodal
+
+Nodal is a visual workspace for designing multi-agent networks and inspecting what happens during a run. The **Pitwall** demo uses a simulated racing pit crew, and the **Graph editor** lets you build and save a network from scratch. The local harness runs in its own browser page or within Pitwall. Live prompts use the optional Ollama bridge.
+
+## Start here
+
+Use Node.js 22.12+ or Node.js 24 with npm.
+
+```sh
+cd frontend
+npm ci
+npm run dev
+```
+
+Open the URL printed by Vite, usually `http://localhost:5173`.
+
+| Route | What to try |
+| --- | --- |
+| `/` | Click **Run demo** with the Race Engineer selected. Watch the two specialists review the driver's request, then read the fuel recommendation and the replies behind it. |
+| `/editor.html` | Click **Add agent** twice, connect the right handle of one agent to the left handle of the other, and edit either in the inspector. Reload to verify local persistence. |
+| `/harness.html` | Create an instance for a standalone local assistant, send a prompt, and inspect its trace. Start the API bridge first, and start Ollama for inference. |
+
+Pitwall and the editor save their graphs separately in browser storage. Both work with only the frontend running. Open **Ollama & request tracing** in Pitwall's inspector when you want to use the bridge.
+
+## One-minute demo
+
+Open Pitwall and leave the Race Engineer selected. The driver asks whether the car can stay out for five more laps. Click **Run demo** and point to the two active links as the engineer delegates the request. When the run completes, read the recommendation with its evidence. With 11.4 L remaining at 2.5 L per lap, the sample supports four complete laps. The telemetry reply adds lap-time context.
+
+Open the activity timeline to show who sent, reviewed, and replied, with elapsed time from the start of the run. Select a node or edge to show that the network is editable. The Pitwall run uses deterministic sample data. The separate Ollama harness can send real single-agent prompts when a local model is available. A2A discovery and dispatch remain future work.
+
+## Module boundaries
+
+| Folder | Responsibility and inputs | Dependencies |
+| --- | --- | --- |
+| [`frontend/src/workspace/`](frontend/src/workspace/) | Graph editor, inspector, and persistence. `createWorkspace` accepts a storage key and optional initial graph. `Editor` accepts that store and optional UI extensions. | React, React Flow, Zustand, Lucide |
+| [`frontend/src/pitwall/`](frontend/src/pitwall/) | Sample graph, deterministic runner, and activity panel. `simulation.getState().run(graph, startId)` consumes plain node and edge data. The fixtures and runner can load in Node without React Flow. | React, Zustand and Lucide for state and display |
+| [`frontend/src/harness/`](frontend/src/harness/) | Model form and request trace. `HarnessPanel` takes an agent ID and a function that supplies the graph snapshot. It talks to the HTTP API. | React, Lucide, browser Fetch API |
+| [`backend/`](backend/) | Local API, validated graph snapshots, harness instances, and request traces. It calls the Ollama client directly and can run with the frontend stopped. | FastAPI, Pydantic, Uvicorn, Python harness |
+| [`harness/`](harness/) | Ollama HTTP client and CLI, plus A2A reference templates. | Python standard library and a local Ollama service for inference |
+
+[`frontend/src/App.tsx`](frontend/src/App.tsx) connects the Pitwall modules. The [editor entry point](frontend/src/workspace/standalone.tsx) loads the graph editor. The [harness entry point](frontend/src/harness/standalone.tsx) supplies its own one-agent snapshot and uses the API directly. React DOM mounts each page, Vite serves and builds them, and TypeScript checks them. Styling uses plain CSS. The manifests are [`frontend/package.json`](frontend/package.json) and [`backend/requirements.txt`](backend/requirements.txt).
+
+## Run the simulator directly
+
+With Node.js 24 and the frontend dependencies installed, run from the project root.
+
+```sh
+node --input-type=module - <<'JS'
+import { pitwall } from './frontend/src/pitwall/fixtures.ts'
+import { simulation } from './frontend/src/pitwall/simulation.ts'
+
+await simulation.getState().run(pitwall, 'engineer')
+console.log(simulation.getState().summary)
+JS
+```
+
+## Run Ollama directly
+
+With Ollama running on the same machine, use `ollama list` to get an installed model tag. From the project root, replace `MODEL_TAG` in this command.
+
+```sh
+python3 harness/ollama_harness.py --model MODEL_TAG "Summarize the role of a race engineer."
+```
+
+The CLI makes a single non-streaming request to `127.0.0.1:11434`. See the [harness README](harness/README.md) for the A2A template details.
+
+## Run the API bridge
+
+From the project root, with Python and [uv](https://docs.astral.sh/uv/) available:
+
+```sh
+uv venv
+uv pip install -r backend/requirements.txt
+.venv/bin/python -m uvicorn backend.main:app --host 127.0.0.1 --port 8010
+```
+
+Check the bridge independently with `curl http://127.0.0.1:8010/api/health`. Instance routes live under `/api/harnesses/{node_id}`. The bridge can configure instances independently of Ollama, and sending a live prompt requires Ollama and the selected model.
+
+Use **Local harness** for a standalone assistant, or select an agent in Pitwall and expand **Ollama & request tracing**. Enter a model tag and click **Create harness**. Vite forwards `/api` to the local bridge. Use **Update harness** after editing the agent or its connections. Each prompt starts a fresh chat turn, and restarting the bridge clears instances and traces.
+
+The harness panel shows the latest request ID, status, HTTP result, timing, and the functions that handled the request. The trace omits prompt and reply contents. Agent details provide Ollama context, and outgoing graph links are shown for reference. Live agent discovery and A2A dispatch are future work.
+
+## Verify changes
+
+- Run `npm run check` and `npm run build` in `frontend/`. The production build emits `index.html`, `editor.html`, and `harness.html`.
+- Rehearse Pitwall and edit a graph on `/editor.html` with the bridge stopped. Confirm both pages work and their saved graphs are separate.
+- Open `/harness.html` directly with the bridge running and create or remove an instance.
+- Check `/api/health` with the frontend stopped. Use the standalone CLI to check Ollama independently of the bridge.
+
+## References
+
+- [React Flow source](https://github.com/xyflow/xyflow) and [custom nodes example](https://reactflow.dev/examples/nodes/custom-node)
+- [Find Skills](https://agenticskills.io/skills/find-skills) and [Vercel React Best Practices](https://skills.sh/vercel-labs/agent-skills/vercel-react-best-practices)

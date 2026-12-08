@@ -1,0 +1,82 @@
+import { useRef, type ReactNode } from 'react'
+import { Background, Controls, MiniMap, ReactFlow, useReactFlow, type Connection, type Edge, type NodeTypes } from '@xyflow/react'
+import { Box, GitFork, Plus } from 'lucide-react'
+import { AgentCard, agentIcons } from './AgentCard'
+import { Inspector, type AgentDetails } from './Inspector'
+import { customAgent, type Agent, type AgentNode } from './graph'
+import type { WorkspaceHook } from './workspace'
+
+const defaultNodeTypes = { agent: AgentCard }
+const defaultEdgeOptions = {
+  labelStyle: { fill: '#cec5ba', fontSize: 11 },
+  labelBgStyle: { fill: '#252323', fillOpacity: 1 },
+  labelBgPadding: [7, 5] as [number, number],
+  labelBgBorderRadius: 5,
+}
+
+function validConnection(connection: Edge | Connection) {
+  return connection.source !== connection.target
+}
+
+export function Editor({
+  useWorkspace, templates = [], nodeTypes = defaultNodeTypes, displayEdges, agentDetails, activity,
+}: {
+  useWorkspace: WorkspaceHook
+  templates?: readonly Agent[]
+  nodeTypes?: NodeTypes
+  displayEdges?: Edge[]
+  agentDetails?: AgentDetails
+  activity?: ReactNode
+}) {
+  const nodes = useWorkspace((state) => state.nodes)
+  const edges = useWorkspace((state) => state.edges)
+  const canvas = useRef<HTMLElement>(null)
+  const { getViewport, screenToFlowPosition } = useReactFlow<AgentNode>()
+  const { addAgent, onNodesChange, onEdgesChange, connect, reconnect } = useWorkspace.getState()
+
+  function add(agent: Agent) {
+    if (!canvas.current) return
+    const bounds = canvas.current.getBoundingClientRect()
+    const { zoom } = getViewport()
+    const offset = (nodes.length % 5) * 24
+    addAgent(agent, screenToFlowPosition({
+      x: bounds.left + bounds.width / 2 - 108 * zoom + offset,
+      y: bounds.top + bounds.height / 2 - 52 * zoom + offset,
+    }))
+  }
+
+  return (
+      <main className={activity ? undefined : "editor-only"}>
+        <aside className="library" aria-label="Agent library">
+          <h2><Box size={16} /> Agent library</h2>
+          <div className="library-content">
+            {templates.map((agent) => {
+              const { kind } = agent
+              const Icon = agentIcons[kind]
+              return <button key={kind} className="template" onClick={() => add(agent)} aria-label={`Add ${agent.name}`}>
+                <span className={`agent-icon ${kind}`}><Icon size={15} /></span>
+                <span><strong>{agent.name}</strong><small>{agent.role}</small></span>
+                <Plus size={14} className="template-plus" />
+              </button>
+            })}
+            <button className="add-agent" onClick={() => add(customAgent)}><Plus size={15} /> Add agent</button>
+          </div>
+        </aside>
+        <section ref={canvas} className="canvas" aria-label="Agent canvas">
+          <ReactFlow nodes={nodes} edges={displayEdges ?? edges} nodeTypes={nodeTypes}
+            onNodesChange={onNodesChange} onEdgesChange={onEdgesChange}
+            onConnect={connect} onReconnect={reconnect} isValidConnection={validConnection}
+            defaultEdgeOptions={defaultEdgeOptions} colorMode="dark" fitView
+            fitViewOptions={{ padding: 0.2, maxZoom: 1.2 }} minZoom={0.2} maxZoom={2}
+            deleteKeyCode={['Backspace', 'Delete']} attributionPosition="bottom-left">
+            <Background gap={21} size={1.2} color="#3a3737" />
+            <Controls position="bottom-left" showInteractive={false} />
+            <MiniMap position="bottom-right" pannable zoomable nodeColor="#75482f" maskColor="#101012a8" />
+          </ReactFlow>
+          <div className="canvas-label"><GitFork size={15} /><span>Agent network</span><span className="canvas-count">{nodes.length} agents · {edges.length} links</span></div>
+        </section>
+        <Inspector useWorkspace={useWorkspace} agentDetails={agentDetails} />
+        {activity}
+      </main>
+  )
+}

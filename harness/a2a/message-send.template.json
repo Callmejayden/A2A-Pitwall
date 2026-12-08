@@ -1,0 +1,18 @@
+{
+  "jsonrpc": "2.0",
+  "id": "<rpc-id>",
+  "method": "message/send",
+  "params": {
+    "message": {
+      "kind": "message",
+      "messageId": "<message-id>",
+      "role": "user",
+      "parts": [
+        {
+          "kind": "text",
+          "text": "<prompt>"
+        }
+      ]
+    }
+  }
+}
