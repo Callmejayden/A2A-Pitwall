@@ -6,7 +6,32 @@ import sys
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-CHAT_URL = "http://127.0.0.1:11434/api/chat"
+OLLAMA_URL = "http://127.0.0.1:11434"
+CHAT_URL = f"{OLLAMA_URL}/api/chat"
+
+
+def list_models() -> list[str]:
+    """Return the model tags installed in the local Ollama service."""
+    try:
+        with urlopen(f"{OLLAMA_URL}/api/tags", timeout=3) as response:
+            result = json.load(response)
+    except (URLError, TimeoutError) as exc:
+        raise RuntimeError("Could not list models. Check that local Ollama is running.") from exc
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise RuntimeError("Ollama returned an unreadable model list.") from exc
+
+    models = result.get("models") if isinstance(result, dict) else None
+    if not isinstance(models, list):
+        raise RuntimeError("Ollama did not return a model list.")
+
+    tags = set()
+    for model in models:
+        if isinstance(model, dict):
+            tag = model.get("model") or model.get("name")
+            if isinstance(tag, str) and 0 < len(tag) <= 200:
+                tags.add(tag)
+    return sorted(tags)
+
 
 
 def chat(model: str, prompt: str, *, system: str = "") -> str:

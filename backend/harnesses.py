@@ -1,6 +1,7 @@
 """Harness instance lifecycle and Ollama request traces."""
 
 from dataclasses import dataclass
+from hashlib import sha256
 from time import monotonic
 from uuid import uuid4
 
@@ -45,12 +46,17 @@ async def configure_instance(node_id: NodeId, body: InstanceRequest) -> Instance
         for edge in body.graph.edges
         if edge.source == node_id
     ]
-    info = InstanceInfo(node_id=node_id, model=body.model, outgoing=outgoing)
+    info = InstanceInfo(
+        node_id=node_id,
+        model=body.model,
+        outgoing=outgoing,
+        instructions_digest=sha256(body.instructions.encode("utf-8")).hexdigest(),
+    )
     system_prompt = "\n".join(part for part in (
         f"Agent: {agent.name or 'Untitled agent'}",
         f"Role: {agent.role}" if agent.role else "",
         agent.description,
-        body.instructions,
+        body.instructions.strip(),
     ) if part)
     instances[node_id] = Instance(info=info, system_prompt=system_prompt)
     return info

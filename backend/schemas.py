@@ -33,7 +33,7 @@ class Graph(BaseModel, extra="forbid"):
 class InstanceRequest(BaseModel, extra="forbid"):
     model: ModelTag
     graph: Graph
-    instructions: Annotated[str, StringConstraints(strip_whitespace=True, max_length=8000)] = ""
+    instructions: Annotated[str, StringConstraints(max_length=8000)] = ""
 
 
 class PromptRequest(BaseModel, extra="forbid"):
@@ -45,6 +45,7 @@ class InstanceInfo(BaseModel):
     node_id: NodeId
     model: ModelTag
     outgoing: list[str]
+    instructions_digest: str
 
 
 class TraceStep(BaseModel):
