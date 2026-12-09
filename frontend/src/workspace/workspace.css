@@ -84,13 +84,11 @@
   background: #35405a; color: #cedaff;
 }
 .template .agent-icon { height: 28px; width: 28px; }
-.agent-icon.engineer { background: #293e59; color: #98c1ff; }
-.agent-icon.telemetry { background: #1d3c42; color: #93d9d3; }
-.agent-icon.strategy { background: #40334f; color: #ddbdff; }
 .agent-footer {
   color: var(--muted); border-top: 1px solid var(--line-strong); padding: 7px 12px;
   display: flex; justify-content: space-between; font-size: 11px;
 }
+.agent-footer .mono { margin-left: auto; }
 .status { display: flex; align-items: center; gap: 6px; }
 .status i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .status.running { color: var(--accent); }

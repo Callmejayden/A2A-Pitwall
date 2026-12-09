@@ -36,6 +36,15 @@ h2, h3 { text-wrap: balance; }
 .mono, time { font-family: var(--mono); font-variant-numeric: tabular-nums; }
 
 .app { height: 100dvh; display: flex; flex-direction: column; min-height: 560px; }
+.workspace-main { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.error-fallback {
+  min-height: 100dvh; display: grid; place-items: center; padding: 24px; background: var(--surface);
+}
+.error-fallback > div {
+  max-width: 420px; display: grid; gap: 12px; justify-items: start; padding: 24px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+}
+.error-fallback p { color: var(--muted); }
 .topbar, .workspace-header {
   display: flex; align-items: center; flex-shrink: 0; border-bottom: 1px solid var(--line);
   padding-inline: max(24px, env(safe-area-inset-left)) max(24px, env(safe-area-inset-right));

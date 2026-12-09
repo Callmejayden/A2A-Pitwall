@@ -14,13 +14,21 @@ export type PromptRequestState = {
   elapsedMs?: number
 }
 
+const MAX_ORPHAN_POLLS = 60
+
 export function RequestTrace({ endpoint, current }: { endpoint: string; current: PromptRequestState | null }) {
-  const [checkedId, setCheckedId] = useState<string | null>(null)
-  const [trace, setTrace] = useState<Trace | null>(null)
+  const [checked, setChecked] = useState<{ endpoint: string; id: string } | null>(null)
+  const [traceState, setTraceState] = useState<{ endpoint: string; trace: Trace | null } | null>(null)
+
+  useEffect(() => {
+    setTraceState(null)
+    setChecked(null)
+  }, [endpoint])
 
   useEffect(() => {
     const controller = new AbortController()
     let timer: number | undefined
+    let orphanPolls = 0
 
     async function load() {
       let shouldPoll = current?.status === 'sending'
@@ -29,15 +37,18 @@ export function RequestTrace({ endpoint, current }: { endpoint: string; current:
         if (response.ok && response.headers.get('content-type')?.includes('application/json')) {
           const latest: Trace | null = await response.json()
           if (!controller.signal.aborted) {
-            setTrace(latest)
-            shouldPoll ||= !current && latest?.status === 'running'
+            setTraceState({ endpoint, trace: latest })
+            if (!current && latest?.status === 'running' && orphanPolls < MAX_ORPHAN_POLLS) {
+              orphanPolls += 1
+              shouldPoll = true
+            }
           }
         }
       } catch {
         // The prompt request reports its own network error.
       }
       if (!controller.signal.aborted) {
-        if (!shouldPoll && current) setCheckedId(current.id)
+        if (!shouldPoll && current) setChecked({ endpoint, id: current.id })
         if (shouldPoll) timer = window.setTimeout(load, 400)
       }
     }
@@ -48,9 +59,15 @@ export function RequestTrace({ endpoint, current }: { endpoint: string; current:
     }
   }, [endpoint, current])
 
+  const trace = traceState?.endpoint === endpoint ? traceState.trace : null
+  const checkedId = checked?.endpoint === endpoint ? checked.id : null
   const matching = current && trace?.request_id !== current.id ? null : trace
   const id = current?.id ?? matching?.request_id
-  const status = current?.status === 'failed' ? 'failed' : matching?.status ?? current?.status
+  const status = current?.status === 'failed'
+    ? 'failed'
+    : current?.status === 'succeeded' && matching?.status === 'running'
+      ? 'succeeded'
+      : matching?.status ?? current?.status
   if (!id) return null
 
   return (
@@ -58,7 +75,7 @@ export function RequestTrace({ endpoint, current }: { endpoint: string; current:
       <h3><ListTree size={15} aria-hidden="true" /> Ollama request trace</h3>
       <div className="trace-status" role="status">
         <strong className={status === 'failed' ? 'harness-error' : undefined}>{status}</strong>
-        {matching?.http_status && <span>HTTP {matching.http_status}</span>}
+        {matching?.http_status != null && <span>HTTP {matching.http_status}</span>}
         {current?.elapsedMs !== undefined && <span>{current.elapsedMs} ms round trip</span>}
       </div>
       <code className="trace-id" title="Request ID">{id}</code>

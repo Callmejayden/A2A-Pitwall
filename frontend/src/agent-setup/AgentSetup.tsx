@@ -1,25 +1,37 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   Background, Controls, Handle, MarkerType, Position, ReactFlow, ReactFlowProvider,
   type Connection, type Edge, type Node, type NodeProps,
 } from '@xyflow/react'
 import { ArrowLeft, ArrowRight, Bot, Cpu, FileText, Plug, Plus, Settings2, Trash2, Wrench } from 'lucide-react'
 import { HarnessPanel, type HarnessGraph } from '../harness/HarnessPanel'
-import { initialDraft, useSetup, type Resource } from './configuration'
+import { createId } from '../ui/storage'
+import { initialDraft, useSetup, type Position as NodePosition, type Resource } from './configuration'
 import '../harness/harness.css'
 import './agent-setup.css'
 
 const icons = { agent: Bot, model: Cpu, instructions: FileText, mcp: Plug, tool: Wrench }
 type SetupCard = Node<{ title: string; subtitle: string; kind: keyof typeof icons }, 'setup'>
 
+export type ModelPanelProps = {
+  nodeId: string
+  readGraph: () => HarnessGraph
+  instructions: string
+  modelDraft: { value: string; onChange: (model: string) => void }
+}
+
 function SetupNode({ data, selected }: NodeProps<SetupCard>) {
   const Icon = icons[data.kind]
   return (
     <article className={`setup-node setup-${data.kind}${selected ? ' selected' : ''}`}>
-      {data.kind !== 'agent' && <Handle type="target" position={Position.Left} isConnectable={data.kind === 'tool'} />}
-      <span className="setup-icon"><Icon size={19} /></span>
+      {data.kind !== 'agent' && (
+        <Handle type="target" position={Position.Left} isConnectable={data.kind === 'tool'} aria-label={`${data.title} input`} />
+      )}
+      <span className="setup-icon"><Icon size={19} aria-hidden="true" /></span>
       <div><strong>{data.title}</strong><small>{data.subtitle}</small></div>
-      {(data.kind === 'agent' || data.kind === 'mcp') && <Handle type="source" position={Position.Right} />}
+      {(data.kind === 'agent' || data.kind === 'mcp') && (
+        <Handle type="source" position={Position.Right} aria-label={`${data.title} output`} />
+      )}
     </article>
   )
 }
@@ -27,18 +39,25 @@ function SetupNode({ data, selected }: NodeProps<SetupCard>) {
 const nodeTypes = { setup: SetupNode }
 const edgeDefaults = { type: 'smoothstep', selectable: false, markerEnd: { type: MarkerType.ArrowClosed, color: '#82786e' } }
 
-export function AgentSetup({ agent, draftKey, readGraph, close }: {
+export function AgentSetup({ agent, draftKey, readGraph, close, renderModelPanel }: {
   agent: { id: string; name: string; role: string; description: string }
   draftKey: string
   readGraph: () => HarnessGraph
   close: () => void
+  renderModelPanel?: (props: ModelPanelProps) => ReactNode
 }) {
   const [selected, setSelected] = useState('agent')
+  const [dragPositions, setDragPositions] = useState<Record<string, NodePosition>>({})
+  const dragPositionsRef = useRef<Record<string, NodePosition>>({})
   const backButton = useRef<HTMLButtonElement>(null)
   const inspector = useRef<HTMLElement>(null)
   useEffect(() => {
     backButton.current?.focus({ preventScroll: true })
   }, [])
+  useEffect(() => {
+    dragPositionsRef.current = {}
+    setDragPositions({})
+  }, [draftKey])
   const draft = useSetup((state) => state.drafts[draftKey] ?? initialDraft)
   const update = useSetup((state) => state.update)
   const { configuration, positions } = draft
@@ -47,10 +66,14 @@ export function AgentSetup({ agent, draftKey, readGraph, close }: {
   const servers = resources.filter((resource) => resource.kind === 'mcp')
   const activeResource = resources.find(({ id }) => id === selected)
 
+  function focusInspector() {
+    inspector.current?.focus({ preventScroll: true })
+  }
+
   function inspectResource(id: string) {
     setSelected(id)
     if (window.matchMedia('(max-width: 760px)').matches) {
-      inspector.current?.focus({ preventScroll: true })
+      focusInspector()
       inspector.current?.scrollIntoView({ block: 'start' })
     }
   }
@@ -62,30 +85,44 @@ export function AgentSetup({ agent, draftKey, readGraph, close }: {
   }
 
   function editResource(next: Resource) {
-    editConfiguration({ resources: resources.map((resource) => resource.id === next.id ? next : resource) })
+    update(draftKey, (current) => ({
+      ...current,
+      configuration: {
+        ...current.configuration,
+        resources: current.configuration.resources.map((resource) => resource.id === next.id ? next : resource),
+      },
+    }))
   }
 
   function add(kind: Resource['kind']) {
-    const id = crypto.randomUUID()
+    const id = createId()
     const resource: Resource = kind === 'mcp'
       ? { id, kind, name: 'MCP server', endpoint: '' }
       : { id, kind, name: 'Tool', description: '', serverId: '' }
-    const lastRow = Math.max(136, ...resources.filter((item) => item.kind === kind)
-      .map((item) => positions[item.id]?.y ?? 136))
-    const position = { x: kind === 'tool' ? 515 : 258, y: lastRow + 92 }
-    update(draftKey, (current) => ({
-      configuration: { ...current.configuration, resources: [...current.configuration.resources, resource] },
-      positions: { ...current.positions, [id]: position },
-    }))
+    update(draftKey, (current) => {
+      const lastRow = Math.max(136, ...current.configuration.resources.filter((item) => item.kind === kind)
+        .map((item) => current.positions[item.id]?.y ?? 136))
+      const position = { x: kind === 'tool' ? 515 : 258, y: lastRow + 92 }
+      return {
+        configuration: { ...current.configuration, resources: [...current.configuration.resources, resource] },
+        positions: { ...current.positions, [id]: position },
+      }
+    })
     inspectResource(id)
   }
 
   function remove(id: string) {
+    if (id in dragPositionsRef.current) {
+      const nextDrag = { ...dragPositionsRef.current }
+      delete nextDrag[id]
+      dragPositionsRef.current = nextDrag
+      setDragPositions(nextDrag)
+    }
     update(draftKey, (current) => {
-      const positions = { ...current.positions }
-      delete positions[id]
+      const nextPositions = { ...current.positions }
+      delete nextPositions[id]
       return {
-        positions,
+        positions: nextPositions,
         configuration: {
           ...current.configuration,
           resources: current.configuration.resources.filter((resource) => resource.id !== id).map((resource) =>
@@ -94,6 +131,7 @@ export function AgentSetup({ agent, draftKey, readGraph, close }: {
       }
     })
     setSelected('agent')
+    focusInspector()
   }
 
   function canConnect({ source, target }: Connection | Edge) {
@@ -108,14 +146,23 @@ export function AgentSetup({ agent, draftKey, readGraph, close }: {
     ...resources.map(({ id, kind, name }) => ({ id, data: { kind, title: name.trim() || (kind === 'mcp' ? 'MCP server' : 'Tool'), subtitle: 'Planned' } })),
   ]
   const nodes: SetupCard[] = cards.map(({ id, data }) => ({
-    id, type: 'setup', data, position: positions[id] ?? { x: 0, y: 0 }, selected: selected === id,
+    id, type: 'setup', data, position: dragPositions[id] ?? positions[id] ?? { x: 0, y: 0 }, selected: selected === id,
     ariaLabel: data.title,
   }))
   const edges: Edge[] = cards.slice(1).map(({ id }) => {
     const resource = resources.find((item) => item.id === id)
-    const source = resource?.kind === 'tool' && resource.serverId ? resource.serverId : 'agent'
+    const source = resource?.kind === 'tool' && resource.serverId && servers.some((server) => server.id === resource.serverId)
+      ? resource.serverId
+      : 'agent'
     return { id: `link-${id}`, source, target: id, className: resource ? 'setup-planned' : undefined }
   })
+
+  const modelPanelProps: ModelPanelProps = {
+    nodeId: agent.id,
+    readGraph,
+    instructions,
+    modelDraft: { value: model, onChange: (value) => editConfiguration({ model: value }) },
+  }
 
   return (
     <div className="app">
@@ -125,7 +172,7 @@ export function AgentSetup({ agent, draftKey, readGraph, close }: {
       </header>
       <section className="workspace-header">
         <div className="workspace-heading">
-          <span className="workspace-icon"><Bot size={23} /></span>
+          <span className="workspace-icon"><Bot size={23} aria-hidden="true" /></span>
           <div><h1>{name}</h1><p>Agent setup · {agent.role || 'Agent'}</p></div>
         </div>
       </section>
@@ -158,21 +205,50 @@ export function AgentSetup({ agent, draftKey, readGraph, close }: {
               minZoom={0.2} maxZoom={2} deleteKeyCode={null} multiSelectionKeyCode={null}
               onPaneClick={() => setSelected('agent')}
               onNodesChange={(changes) => {
+                const nextDrag = { ...dragPositionsRef.current }
+                let dragChanged = false
+                const committed: [string, NodePosition][] = []
                 for (const change of changes) {
                   if (change.type === 'select' && change.selected) setSelected(change.id)
+                  if (change.type !== 'position') continue
+                  if (change.dragging) {
+                    if (change.position) {
+                      nextDrag[change.id] = change.position
+                      dragChanged = true
+                    }
+                  } else {
+                    const finalPosition = change.position ?? nextDrag[change.id]
+                    if (finalPosition) committed.push([change.id, finalPosition])
+                    if (change.id in nextDrag) {
+                      delete nextDrag[change.id]
+                      dragChanged = true
+                    }
+                  }
                 }
-                const moved = changes.flatMap((change) =>
-                  change.type === 'position' && change.position ? [[change.id, change.position] as const] : [])
-                if (moved.length) update(draftKey, (current) => ({
-                  ...current, positions: { ...current.positions, ...Object.fromEntries(moved) },
-                }))
+                if (dragChanged) {
+                  dragPositionsRef.current = nextDrag
+                  setDragPositions(nextDrag)
+                }
+                if (committed.length) {
+                  update(draftKey, (current) => ({
+                    ...current, positions: { ...current.positions, ...Object.fromEntries(committed) },
+                  }))
+                }
               }}
               isValidConnection={canConnect}
               onConnect={(connection) => {
-                const tool = resources.find((resource) => resource.id === connection.target)
-                if (tool?.kind === 'tool' && canConnect(connection)) {
-                  editResource({ ...tool, serverId: connection.source === 'agent' ? '' : connection.source })
-                }
+                if (!canConnect(connection)) return
+                const serverId = connection.source === 'agent' ? '' : connection.source
+                update(draftKey, (current) => ({
+                  ...current,
+                  configuration: {
+                    ...current.configuration,
+                    resources: current.configuration.resources.map((resource) =>
+                      resource.id === connection.target && resource.kind === 'tool'
+                        ? { ...resource, serverId }
+                        : resource),
+                  },
+                }))
               }}>
               <Background gap={22} size={1.2} color="#38404c" />
               <Controls position="bottom-left" showInteractive={false} />
@@ -188,11 +264,12 @@ export function AgentSetup({ agent, draftKey, readGraph, close }: {
               <h3>Agent identity</h3>
               <div className="metadata"><span>Role</span><strong>{agent.role || 'Agent'}</strong></div>
               {agent.description && <p>{agent.description}</p>}
-              <button className="open-setup" onClick={() => setSelected('model')}>Configure model <ArrowRight size={15} aria-hidden="true" /></button>
-              <button className="secondary" onClick={() => setSelected('instructions')}>Edit agent.md</button>
+              <button className="open-setup" onClick={() => { setSelected('model'); focusInspector() }}>Configure model <ArrowRight size={15} aria-hidden="true" /></button>
+              <button className="secondary" onClick={() => { setSelected('instructions'); focusInspector() }}>Edit agent.md</button>
             </>}
-            {selected === 'model' && <HarnessPanel nodeId={agent.id} readGraph={readGraph} instructions={instructions}
-              modelDraft={{ value: model, onChange: (value) => editConfiguration({ model: value }) }} />}
+            <div className="setup-model-panel" hidden={selected !== 'model'}>
+              {renderModelPanel ? renderModelPanel(modelPanelProps) : <HarnessPanel {...modelPanelProps} />}
+            </div>
             {selected === 'instructions' && <>
               <h3>Instructions draft</h3>
               <label>agent.md<textarea name="instructions" className="mono" rows={12} maxLength={8000} value={instructions}
@@ -207,7 +284,7 @@ export function AgentSetup({ agent, draftKey, readGraph, close }: {
                 <label>Endpoint URL<input name="mcp-endpoint" type="url" spellCheck={false} autoComplete="off" value={activeResource.endpoint} maxLength={500} placeholder="https://example.com/mcp…"
                   onChange={(event) => editResource({ ...activeResource, endpoint: event.target.value })} /></label>
               ) : <>
-                <label>Source<select name="tool-source" value={activeResource.serverId}
+                <label>Source<select name="tool-source" value={servers.some((server) => server.id === activeResource.serverId) ? activeResource.serverId : ''}
                   onChange={(event) => editResource({ ...activeResource, serverId: event.target.value })}>
                   <option value="">Direct tool</option>
                   {servers.map((server) => <option key={server.id} value={server.id}>{server.name || 'MCP server'}</option>)}
@@ -216,7 +293,7 @@ export function AgentSetup({ agent, draftKey, readGraph, close }: {
                   onChange={(event) => editResource({ ...activeResource, description: event.target.value })} /></label>
               </>}
               <small>Planned resources are saved locally. MCP discovery and tool execution are inactive.</small>
-              <button className="delete" onClick={() => remove(activeResource.id)}><Trash2 size={15} /> Remove {activeResource.kind === 'tool' ? 'tool' : 'server'}</button>
+              <button className="delete" onClick={() => remove(activeResource.id)}><Trash2 size={15} aria-hidden="true" /> Remove {activeResource.kind === 'tool' ? 'tool' : 'server'}</button>
             </>}
           </div>
         </aside>

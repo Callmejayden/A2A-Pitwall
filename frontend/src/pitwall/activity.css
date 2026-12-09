@@ -1,5 +1,9 @@
+.agent-icon.engineer { background: #293e59; color: #98c1ff; }
+.agent-icon.telemetry { background: #1d3c42; color: #93d9d3; }
+.agent-icon.strategy { background: #40334f; color: #ddbdff; }
+
 .activity { grid-column: 1 / -1; border-top: 1px solid var(--line); background: var(--panel); }
-.activity-header { padding: 0 18px; min-height: 44px; display: flex; align-items: center; justify-content: space-between; }
+.activity-header { flex-shrink: 0; padding: 0 18px; min-height: 44px; display: flex; align-items: center; justify-content: space-between; }
 .activity-header button { display: flex; gap: 8px; align-items: center; min-height: 38px; padding-inline: 6px; font-size: 12px; }
 .activity-header svg { color: var(--muted); }
 .activity-header button:hover { color: var(--accent); }
@@ -38,16 +42,38 @@
 .react-flow__edge.link-complete path.react-flow__edge-path { stroke: #83c8a0; }
 
 @media (min-width: 1100px) {
-  .network-layout:has(> .activity) {
+  .network-layout:has(> .activity[data-open="true"]) {
     grid-template: "library canvas activity" minmax(320px, 1fr)
                    "library inspector activity" minmax(120px, 23vh)
                    / 195px minmax(0, 1fr) clamp(310px, 26vw, 440px);
   }
-  .network-layout > .activity { border: 0; border-left: 1px solid var(--line); overflow: auto; }
-  .activity-body { grid-template-columns: minmax(0, 1fr); }
-  .activity-content { height: auto; }
-  .activity-empty { padding: 24px 16px; }
-  .run-summary { margin: 12px; border-radius: 5px; }
-  .event { padding: 9px 14px; }
-  .network-layout:has(> .activity) > .inspector { border: 0; border-top: 1px solid var(--line); }
+  .network-layout:has(> .activity[data-open="true"]) > .activity {
+    border: 0;
+    border-left: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .network-layout:has(> .activity[data-open="true"]) .activity-body:not([hidden]) {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+  }
+  .network-layout:has(> .activity[data-open="true"]) .activity-content {
+    flex: 1;
+    min-height: 0;
+    height: auto;
+    overflow: auto;
+  }
+  .network-layout:has(> .activity[data-open="true"]) .activity-empty { padding: 24px 16px; }
+  .network-layout:has(> .activity[data-open="true"]) .run-summary {
+    flex-shrink: 0;
+    margin: 12px;
+    border-radius: 5px;
+    border-right: 0;
+  }
+  .network-layout:has(> .activity[data-open="true"]) .event { padding: 9px 14px; }
+  .network-layout:has(> .activity[data-open="true"]) > .inspector { border: 0; border-top: 1px solid var(--line); }
 }

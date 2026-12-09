@@ -12,9 +12,10 @@ export function ModelCatalog({ onChoose, disabled }: {
 
   useEffect(() => {
     const controller = new AbortController()
-    void request<{ models: string[] }>('/api/ollama/models', { signal: controller.signal, cache: 'no-store' })
+    void request<{ models?: unknown }>('/api/ollama/models', { signal: controller.signal, cache: 'no-store' })
       .then(({ models }) => {
-        if (!controller.signal.aborted) setResult({ revision, tags: models, error: '' })
+        const tags = Array.isArray(models) ? models.filter((item): item is string => typeof item === 'string') : []
+        if (!controller.signal.aborted) setResult({ revision, tags, error: '' })
       }).catch((error: unknown) => {
         if (!controller.signal.aborted) setResult({
           revision, tags: [], error: error instanceof Error ? error.message : 'Could not list installed models.',

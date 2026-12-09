@@ -37,6 +37,8 @@
   pointer-events: none;
 }
 .setup-legend i { width: 15px; border-top: 1px dashed currentColor; }
+.setup-model-panel { min-width: 0; }
+.setup-model-panel[hidden] { display: none; }
 @media (max-width: 1080px) {
   .setup-layout { grid-template-columns: 165px minmax(0, 1fr) 268px; }
 }

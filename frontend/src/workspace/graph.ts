@@ -1,6 +1,6 @@
 import { MarkerType, type Edge, type Node } from '@xyflow/react'
 
-export type AgentKind = 'engineer' | 'telemetry' | 'strategy' | 'custom'
+export type AgentKind = string
 export type Agent = {
   kind: AgentKind
   name: string

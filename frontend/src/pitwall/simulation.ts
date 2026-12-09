@@ -12,6 +12,7 @@ type RunSummary = {
 
 export const demoQuestion = 'Can we stay out for five more laps?'
 
+const MAX_ROUTES = 20
 const fuelRemaining = 11.4
 const fuelPerLap = 2.5
 const fullLaps = Math.floor(fuelRemaining / fuelPerLap)
@@ -37,10 +38,40 @@ type Simulation = {
   agents: Record<string, Status>
   links: Record<string, Status>
   run: (workspace: SimulationGraph, startId: string) => Promise<void>
+  cancel: () => void
   clear: () => void
 }
 
-const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+let runToken = 0
+let pendingTimer: ReturnType<typeof setTimeout> | null = null
+let pendingCancel: (() => void) | null = null
+
+function clearPendingTimer() {
+  if (pendingTimer !== null) {
+    clearTimeout(pendingTimer)
+    pendingTimer = null
+  }
+  if (pendingCancel) {
+    const finish = pendingCancel
+    pendingCancel = null
+    finish()
+  }
+}
+
+function wait(ms: number, token: number): Promise<boolean> {
+  return new Promise<boolean>((resolve) => {
+    if (token !== runToken) {
+      resolve(false)
+      return
+    }
+    pendingCancel = () => resolve(false)
+    pendingTimer = setTimeout(() => {
+      pendingTimer = null
+      pendingCancel = null
+      resolve(token === runToken)
+    }, ms)
+  })
+}
 
 export const simulation = createStore<Simulation>((set, get) => ({
   running: false,
@@ -49,18 +80,31 @@ export const simulation = createStore<Simulation>((set, get) => ({
   events: [],
   agents: {},
   links: {},
+  cancel: () => {
+    runToken += 1
+    clearPendingTimer()
+    if (get().running) {
+      set({ running: false, phase: null, agents: {}, links: {}, summary: null })
+    }
+  },
   clear: () => {
     if (!get().running) set({ events: [], agents: {}, links: {}, summary: null })
   },
   run: async ({ nodes, edges }, startId) => {
     const start = nodes.find((node) => node.id === startId)
     if (!start || get().running) return
+    const token = ++runToken
+    clearPendingTimer()
+
     const targets = new Map(nodes.map(({ id, data }) => [id, data]))
     const startName = start.data.name.trim() || 'Untitled agent'
     const targetName = (id: string) => targets.get(id)?.name.trim() || 'Untitled agent'
-    const routes = edges.filter(({ source, target }) => source === startId && targets.has(target))
+    const allRoutes = edges.filter(({ source, target }) => source === startId && targets.has(target))
+    const routes = allRoutes.slice(0, MAX_ROUTES)
+    const truncatedCount = allRoutes.length - routes.length
     const startedAt = performance.now()
     function log(kind: Event['kind'], message: string) {
+      if (token !== runToken) return
       const elapsedMs = Math.round(performance.now() - startedAt)
       set(({ events }) => ({ events: [...events, { message, elapsedMs, kind }] }))
     }
@@ -68,7 +112,10 @@ export const simulation = createStore<Simulation>((set, get) => ({
     const summary: RunSummary = { agent: startName, delegated: routes.length, received: 0, takeaway: '' }
     set({ running: true, phase: 'Request received', summary, events: [], agents: { [startId]: 'running' }, links: {} })
     log('task', `${startName} received the driver’s question`)
-    await wait(600)
+    if (truncatedCount > 0) {
+      log('task', `Simulating first ${MAX_ROUTES} of ${allRoutes.length} outgoing routes (${truncatedCount} omitted)`)
+    }
+    if (!(await wait(600, token))) return
 
     if (routes.length > 0) set({ phase: 'Delegating tasks' })
     for (const { id, target } of routes) {
@@ -78,13 +125,13 @@ export const simulation = createStore<Simulation>((set, get) => ({
       }))
     }
 
-    await wait(600)
+    if (!(await wait(600, token))) return
     set({ phase: 'Reviewing data' })
     if (routes.length === 0) log('review', `${startName} · Reviewed the request directly`)
     for (const { target } of routes) {
       log('review', `${targetName(target)} · Reviewing the request`)
     }
-    await wait(950)
+    if (!(await wait(950, token))) return
     if (routes.length > 0) set({ phase: 'Reading replies' })
     for (const { id, target } of routes) {
       log('reply', `${targetName(target)} → ${startName} · ${sampleResults[targets.get(target)?.kind ?? ''] ?? 'Sample task received and reviewed.'}`)
@@ -95,7 +142,7 @@ export const simulation = createStore<Simulation>((set, get) => ({
 
     if (routes.length > 0) {
       set({ summary: { ...summary, received: routes.length } })
-      await wait(650)
+      if (!(await wait(650, token))) return
       log('review', `${startName} · Reviewed ${routes.length} sample replies`)
     } else {
       log('result', `${startName} · ${sampleResults[start.data.kind] ?? 'Sample task received and reviewed.'}`)
@@ -103,6 +150,7 @@ export const simulation = createStore<Simulation>((set, get) => ({
     log('result', `${startName} completed the simulation`)
     const hasStrategy = start.data.kind === 'strategy' || routes.some(({ target }) => targets.get(target)?.kind === 'strategy')
     const takeaway = hasStrategy ? pitRecommendation : 'No fuel estimate in this run.'
+    if (token !== runToken) return
     set(({ agents }) => ({
       running: false,
       phase: null,

@@ -1,12 +1,22 @@
 import { Handle, Position, type NodeProps } from '@xyflow/react'
-import { Activity, Bot, Flag, Headphones } from 'lucide-react'
+import { Bot, type LucideIcon } from 'lucide-react'
 import { memo } from 'react'
 import type { AgentNode } from './graph'
 
-export const agentIcons = { engineer: Headphones, telemetry: Activity, strategy: Flag, custom: Bot }
+export type AgentIcons = Record<string, LucideIcon>
+export type AgentStatus = 'idle' | 'running' | 'complete'
 
-export const AgentCard = memo(function AgentCard({ data, selected, status }: NodeProps<AgentNode> & { status?: 'running' | 'complete' }) {
-  const Icon = agentIcons[data.kind]
+export function agentIcon(kind: string, icons?: AgentIcons): LucideIcon {
+  return icons?.[kind] ?? Bot
+}
+
+export const AgentCard = memo(function AgentCard({
+  data,
+  selected,
+  status,
+  icons,
+}: NodeProps<AgentNode> & { status?: AgentStatus; icons?: AgentIcons }) {
+  const Icon = agentIcon(data.kind, icons)
   return (
     <article data-kind={data.kind} className={`agent ${selected ? 'is-selected' : ''}`}>
       <Handle type="target" position={Position.Left} aria-label="Incoming connection" />
@@ -15,7 +25,12 @@ export const AgentCard = memo(function AgentCard({ data, selected, status }: Nod
         <div><strong>{data.name || 'Untitled agent'}</strong><small>{data.role || 'Agent'}</small></div>
       </div>
       <div className="agent-footer">
-        <span className={`status ${status || 'idle'}`}><i />{status === 'complete' ? 'Completed' : status === 'running' ? 'Running' : 'Idle'}</span>
+        {status && (
+          <span className={`status ${status}`}>
+            <i aria-hidden="true" />
+            {status === 'complete' ? 'Completed' : status === 'running' ? 'Running' : 'Idle'}
+          </span>
+        )}
         <span className="mono">A2A</span>
       </div>
       <Handle type="source" position={Position.Right} aria-label="Outgoing connection" />

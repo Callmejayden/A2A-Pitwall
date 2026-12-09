@@ -13,7 +13,7 @@ export function ActivityPanel({ open, toggle }: { open: boolean; toggle: () => v
     if (log.current) log.current.scrollTop = log.current.scrollHeight
   }, [events, open])
   return (
-    <section className="activity" aria-label="Simulation activity">
+    <section className="activity" data-open={open ? 'true' : 'false'} aria-label="Simulation activity">
       <div className="activity-header">
         <button className="activity-toggle" aria-expanded={open} aria-controls="simulation-timeline" onClick={toggle}>
           {open ? <ChevronDown size={15} aria-hidden="true" /> : <ChevronRight size={15} aria-hidden="true" />}
