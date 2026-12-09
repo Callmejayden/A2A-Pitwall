@@ -1,6 +1,6 @@
 # Nodal development guidelines
 
-- Put Codex changes on the Git branch `AI_ToBeREviewed`. Keep the default branch untouched.
+- Put Codex changes on the Git branch `AI_ToBeReviewed`. Keep the default branch untouched.
 
 - Keep the browser-only Pitwall demo independent of the optional API bridge and Ollama runtime. Ask before making major scope or stack changes.
 - Keep configured topology separate from runtime activity. The frontend edits and visualizes the graph. Future production execution state belongs to the backend.
