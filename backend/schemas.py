@@ -33,6 +33,7 @@ class Graph(BaseModel, extra="forbid"):
 class InstanceRequest(BaseModel, extra="forbid"):
     model: ModelTag
     graph: Graph
+    instructions: Annotated[str, StringConstraints(strip_whitespace=True, max_length=8000)] = ""
 
 
 class PromptRequest(BaseModel, extra="forbid"):

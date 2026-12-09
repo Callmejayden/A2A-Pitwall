@@ -50,6 +50,7 @@ async def configure_instance(node_id: NodeId, body: InstanceRequest) -> Instance
         f"Agent: {agent.name or 'Untitled agent'}",
         f"Role: {agent.role}" if agent.role else "",
         agent.description,
+        body.instructions,
     ) if part)
     instances[node_id] = Instance(info=info, system_prompt=system_prompt)
     return info

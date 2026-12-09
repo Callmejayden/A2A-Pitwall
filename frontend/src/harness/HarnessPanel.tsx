@@ -30,9 +30,16 @@ function jsonRequest(method: 'PUT' | 'POST', body: unknown): RequestInit {
   return { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
 }
 
-export function HarnessPanel({ nodeId, readGraph }: { nodeId: string; readGraph: () => HarnessGraph }) {
+export function HarnessPanel({ nodeId, readGraph, modelDraft, instructions }: {
+  nodeId: string
+  readGraph: () => HarnessGraph
+  modelDraft?: { value: string; onChange: (model: string) => void }
+  instructions?: string
+}) {
   const base = `/api/harnesses/${encodeURIComponent(nodeId)}`
-  const [model, setModel] = useState('')
+  const [localModel, setLocalModel] = useState('')
+  const model = modelDraft?.value ?? localModel
+  const setModel = modelDraft?.onChange ?? setLocalModel
   const [prompt, setPrompt] = useState('')
   const [reply, setReply] = useState('')
   const [instance, setInstance] = useState<Instance | null>(null)
@@ -52,7 +59,7 @@ export function HarnessPanel({ nodeId, readGraph }: { nodeId: string; readGraph:
         }
         const saved: Instance = await response.json()
         setInstance(saved)
-        setModel(saved.model)
+        setLocalModel(saved.model)
       } catch {
         if (!controller.signal.aborted) setError('Start the local harness bridge to use Ollama.')
       } finally {
@@ -79,7 +86,7 @@ export function HarnessPanel({ nodeId, readGraph }: { nodeId: string; readGraph:
     event.preventDefault()
     const graph = readGraph()
     void perform(async () => {
-      const configured = await request<Instance>(base, jsonRequest('PUT', { model, graph }))
+      const configured = await request<Instance>(base, jsonRequest('PUT', { model, graph, instructions }))
       setInstance(configured)
       setConfigurationVersion((version) => version + 1)
       setModel(configured.model)
@@ -122,6 +129,7 @@ export function HarnessPanel({ nodeId, readGraph }: { nodeId: string; readGraph:
         <label>Model tag<input value={model} onChange={(event) => setModel(event.target.value)}
           placeholder="Installed Ollama model tag" maxLength={200} required disabled={busy} /></label>
         <button className="harness-action" disabled={busy || !model.trim()}>{instance ? 'Update harness' : 'Create harness'}</button>
+        {instructions !== undefined && <small>Apply the current model and agent.md draft when you create or update.</small>}
       </form>
       {instance && <>
         <p className="harness-status">Instance ready · {instance.model}</p>
