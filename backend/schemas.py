@@ -3,9 +3,10 @@
 from typing import Annotated
 from uuid import UUID
 
-from pydantic import BaseModel, StringConstraints
+from pydantic import BaseModel, Field, StringConstraints
 
 NodeId = Annotated[str, StringConstraints(pattern=r"^[a-zA-Z0-9_-]{1,100}$")]
+ExtensionName = Annotated[str, StringConstraints(pattern=r"^[a-zA-Z0-9_-]{1,100}$")]
 Name = Annotated[str, StringConstraints(strip_whitespace=True, max_length=150)]
 ModelTag = Annotated[
     str,
@@ -34,6 +35,8 @@ class InstanceRequest(BaseModel, extra="forbid"):
     model: ModelTag
     graph: Graph
     instructions: Annotated[str, StringConstraints(max_length=8000)] = ""
+    tools: list[ExtensionName] | None = Field(default=None, max_length=32)
+    skills: list[ExtensionName] | None = Field(default=None, max_length=32)
 
 
 class PromptRequest(BaseModel, extra="forbid"):
@@ -46,6 +49,8 @@ class InstanceInfo(BaseModel):
     model: ModelTag
     outgoing: list[str]
     instructions_digest: str
+    tools: list[ExtensionName]
+    skills: list[ExtensionName]
 
 
 class TraceStep(BaseModel):

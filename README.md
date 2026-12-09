@@ -45,6 +45,7 @@ Each agent has a separate draft for its model, instructions, and resources. Grap
 | [`frontend/src/pitwall/`](frontend/src/pitwall/) | Sample graph, deterministic runner, and activity panel. `simulation.getState().run(graph, startId)` consumes plain node and edge data. The fixtures and runner can load in Node without React Flow. | React, Zustand and Lucide for state and display |
 | [`frontend/src/agent-setup/`](frontend/src/agent-setup/) | Per-agent setup canvas, browser-local configuration, and an adapter to the Ollama harness. Both network editors load this module when an agent setup opens. | React, React Flow, Zustand, Lucide |
 | [`frontend/src/harness/`](frontend/src/harness/) | Model form and request trace. `HarnessPanel` takes an agent ID and a function that supplies the graph snapshot. It talks to the HTTP API. | React, Lucide, browser Fetch API |
+| [`agent_runtime/`](agent_runtime/) | Provider-agnostic prompt execution, explicit tool calls, and skills. | Python standard library |
 | [`backend/`](backend/) | Local API, validated graph snapshots, harness instances, and request traces. It calls the Ollama client directly and can run with the frontend stopped. | FastAPI, Pydantic, Uvicorn, Python harness |
 | [`harness/`](harness/) | Ollama HTTP client and CLI, plus A2A reference templates. | Python standard library and a local Ollama service for inference |
 
@@ -90,11 +91,14 @@ Use **Local harness** for a standalone assistant, or open an agent's setup graph
 
 The harness panel shows the latest request ID, status, HTTP result, timing, and the functions that handled the request. The trace omits prompt and reply contents. Agent details provide Ollama context, and outgoing graph links are shown for reference. Live agent discovery and A2A dispatch are future work.
 
+The backend also supports opt-in tools and skills through the agent runtime. List registrations at `GET /api/extensions`, then select them when creating or updating a harness. See the [backend guide](backend/README.md) for a working API example and how to substitute a model adapter or register your own extensions.
+
 ## Verify changes
 
 - Run `npm run check` and `npm run build` in `frontend/`. The production build emits `index.html`, `editor.html`, and `harness.html`.
 - Rehearse Pitwall and edit a graph on `/editor.html` with the bridge stopped. Confirm both pages work and their saved graphs are separate.
 - Open `/harness.html` directly with the bridge running and create or remove an instance.
+- Run `python3 -m unittest discover -s tests -v` from the project root to verify runtime behavior.
 - Check `/api/health` with the frontend stopped. Use the standalone CLI to check Ollama independently of the bridge.
 
 ## References
