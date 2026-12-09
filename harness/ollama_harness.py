@@ -3,6 +3,7 @@
 import argparse
 import json
 import sys
+from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
@@ -33,43 +34,55 @@ def list_models() -> list[str]:
     return sorted(tags)
 
 
-
 def chat(model: str, prompt: str, *, system: str = "") -> str:
     """Return the assistant text for one non-streaming turn."""
     messages = [{"role": "user", "content": prompt}]
     if system:
         messages.insert(0, {"role": "system", "content": system})
 
+    message = chat_message(model, messages)
+    content = message.get("content")
+    if not isinstance(content, str):
+        raise RuntimeError("Ollama's response did not contain assistant text.")
+    return content
+
+
+def chat_message(
+    model: str,
+    messages: list[dict[str, Any]],
+    *,
+    tools: list[dict[str, Any]] | None = None,
+    timeout: float = 120,
+) -> dict[str, Any]:
+    """Make a non-streaming Ollama request, optionally advertising tools."""
+    payload = {"model": model, "messages": messages, "stream": False}
+    if tools:
+        payload["tools"] = tools
     request = Request(
         CHAT_URL,
-        data=json.dumps({
-            "model": model,
-            "messages": messages,
-            "stream": False,
-        }).encode("utf-8"),
+        data=json.dumps(payload).encode("utf-8"),
         headers={"Content-Type": "application/json"},
         method="POST",
     )
 
     try:
-        with urlopen(request, timeout=120) as response:
+        with urlopen(request, timeout=timeout) as response:
             result = json.load(response)
     except HTTPError as exc:
         if exc.code == 404:
             raise RuntimeError(f"Ollama returned 404. Check that model {model!r} is installed.") from exc
         raise RuntimeError(f"Ollama returned HTTP {exc.code}.") from exc
     except TimeoutError as exc:
-        raise RuntimeError("Ollama did not respond within 120 seconds.") from exc
+        raise RuntimeError("Ollama did not respond within the request time limit.") from exc
     except URLError as exc:
         raise RuntimeError(f"Could not connect to local Ollama. Check that it is running. ({exc.reason})") from exc
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise RuntimeError("Ollama returned invalid JSON.") from exc
 
     message = result.get("message") if isinstance(result, dict) else None
-    content = message.get("content") if isinstance(message, dict) else None
-    if not isinstance(content, str):
-        raise RuntimeError("Ollama's response did not contain assistant text.")
-    return content
+    if not isinstance(message, dict):
+        raise RuntimeError("Ollama returned an invalid assistant message.")
+    return message
 
 
 def main() -> int:
