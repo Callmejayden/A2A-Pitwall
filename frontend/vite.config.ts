@@ -1,11 +1,18 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
+const resolveInput = (path: string) => decodeURIComponent(new URL(path, import.meta.url).pathname)
+
 export default defineConfig({
+  base: './',
   plugins: [react()],
   build: {
     rolldownOptions: {
-      input: { demo: 'index.html', editor: 'editor.html', harness: 'harness.html' },
+      input: {
+        demo: resolveInput('./index.html'),
+        editor: resolveInput('./editor.html'),
+        harness: resolveInput('./harness.html'),
+      },
     },
   },
   server: {
