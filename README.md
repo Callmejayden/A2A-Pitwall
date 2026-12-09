@@ -26,7 +26,7 @@ Pitwall and the editor save their graphs separately in browser storage. Both wor
 
 Open Pitwall and leave the Race Engineer selected. The driver asks whether the car can stay out for five more laps. Click **Run demo** and point to the two active links as the engineer delegates the request. When the run completes, read the recommendation with its evidence. With 11.4 L remaining at 2.5 L per lap, the sample supports four complete laps. The telemetry reply adds lap-time context.
 
-Open the activity timeline to show who sent, reviewed, and replied, with elapsed time from the start of the run. Select a node or edge to show that the network is editable. The Pitwall run uses deterministic sample data. The separate Ollama harness can send real single-agent prompts when a local model is available. A2A discovery and dispatch remain future work.
+Read the **Run evidence** timeline to show who sent, reviewed, and replied, with elapsed time from the start of the run. Select a node or edge to show that the network is editable. The Pitwall run uses deterministic sample data. The separate Ollama harness can send real single-agent prompts when a local model is available. A2A discovery and dispatch remain future work.
 
 ## Set up an agent
 
@@ -46,10 +46,10 @@ Each agent has a separate draft for its model, instructions, and resources. Grap
 | [`frontend/src/agent-setup/`](frontend/src/agent-setup/) | Per-agent setup canvas, browser-local configuration, and an adapter to the Ollama harness. Both network editors load this module when an agent setup opens. | React, React Flow, Zustand, Lucide |
 | [`frontend/src/harness/`](frontend/src/harness/) | Model form and request trace. `HarnessPanel` takes an agent ID and a function that supplies the graph snapshot. It talks to the HTTP API. | React, Lucide, browser Fetch API |
 | [`agent_runtime/`](agent_runtime/) | Provider-agnostic prompt execution, explicit tool calls, and skills. | Python standard library |
-| [`backend/`](backend/) | Local API, validated graph snapshots, harness instances, and request traces. It calls the Ollama client directly and can run with the frontend stopped. | FastAPI, Pydantic, Uvicorn, Python harness |
+| [`backend/`](backend/) | Local API, validated graph snapshots, harness instances, and request traces. It connects the runtime to Ollama through the provider adapter and can run with the frontend stopped. | FastAPI, Pydantic, Uvicorn, Python harness |
 | [`harness/`](harness/) | Ollama HTTP client and CLI, plus A2A reference templates. | Python standard library and a local Ollama service for inference |
 
-[`frontend/src/App.tsx`](frontend/src/App.tsx) connects the Pitwall modules. The [editor entry point](frontend/src/workspace/standalone.tsx) loads the graph editor. The [harness entry point](frontend/src/harness/standalone.tsx) supplies its own one-agent snapshot and uses the API directly. React DOM mounts each page, Vite serves and builds them, and TypeScript checks them. Styling uses plain CSS. The manifests are [`frontend/package.json`](frontend/package.json) and [`backend/requirements.txt`](backend/requirements.txt).
+[`frontend/src/pitwall/PitwallApp.tsx`](frontend/src/pitwall/PitwallApp.tsx) connects the Pitwall modules. The [editor entry point](frontend/src/workspace/standalone.tsx) loads the graph editor. The [harness entry point](frontend/src/harness/standalone.tsx) supplies its own one-agent snapshot and uses the API directly. React DOM mounts each page, Vite serves and builds them, and TypeScript checks them. Styling uses plain CSS. The manifests are [`frontend/package.json`](frontend/package.json) and [`backend/requirements.txt`](backend/requirements.txt).
 
 ## Run the simulator directly
 

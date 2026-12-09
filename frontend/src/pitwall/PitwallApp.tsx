@@ -2,17 +2,17 @@ import { useStore } from 'zustand'
 import { lazy, Suspense, useMemo, useState } from 'react'
 import type { NodeProps } from '@xyflow/react'
 import { Flag, Play } from 'lucide-react'
-import { Topbar } from './ui/Topbar'
-import { useAgentNavigation } from './ui/useAgentNavigation'
-import { AgentCard } from './workspace/AgentCard'
-import { Editor } from './workspace/Editor'
-import { connectionStyle, type AgentNode } from './workspace/graph'
-import { createWorkspace } from './workspace/workspace'
-import { agentTemplates, pitwall } from './pitwall/fixtures'
-import { ActivityPanel } from './pitwall/ActivityPanel'
-import { simulation } from './pitwall/simulation'
+import { Topbar } from '../ui/Topbar'
+import { useAgentNavigation } from '../ui/useAgentNavigation'
+import { AgentCard } from '../workspace/AgentCard'
+import { Editor } from '../workspace/Editor'
+import { connectionStyle, type AgentNode } from '../workspace/graph'
+import { createWorkspace } from '../workspace/workspace'
+import { agentTemplates, pitwall } from './fixtures'
+import { ActivityPanel } from './ActivityPanel'
+import { simulation } from './simulation'
 
-const WorkspaceAgentSetup = lazy(() => import('./agent-setup/WorkspaceAgentSetup'))
+const WorkspaceAgentSetup = lazy(() => import('../agent-setup/WorkspaceAgentSetup'))
 
 const workspaceKey = 'nodal-pitwall-v1'
 const useWorkspace = createWorkspace(workspaceKey, {
@@ -27,7 +27,7 @@ function PitwallAgentNode(props: NodeProps<AgentNode>) {
 
 const nodeTypes = { agent: PitwallAgentNode }
 
-export function App() {
+export function PitwallApp() {
   const nodes = useWorkspace((state) => state.nodes)
   const edges = useWorkspace((state) => state.edges)
   const links = useStore(simulation, (state) => state.links)

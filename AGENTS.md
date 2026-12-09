@@ -2,7 +2,7 @@
 
 - Put Codex changes on the Git branch `AI_ToBeREviewed`. Keep the default branch untouched.
 
-- Follow the active milestone. The current scope is a frontend-only Pitwall demo. Ask before making major scope or stack changes.
+- Keep the browser-only Pitwall demo independent of the optional API bridge and Ollama runtime. Ask before making major scope or stack changes.
 - Keep configured topology separate from runtime activity. The frontend edits and visualizes the graph. Future production execution state belongs to the backend.
 - Keep Pitwall sample data out of reusable agent UI. Keep agents portable across model providers and frameworks. Prefer the public React Flow package and dependencies compatible with commercial distribution.
 - Label simulated runs clearly. Drive status and animations from execution events. Keep simulations bounded.
