@@ -2,7 +2,7 @@ import { useRef, type ReactNode } from 'react'
 import { Background, Controls, MiniMap, ReactFlow, useReactFlow, type Connection, type Edge, type NodeTypes } from '@xyflow/react'
 import { Box, GitFork, Plus } from 'lucide-react'
 import { AgentCard, agentIcons } from './AgentCard'
-import { Inspector, type AgentDetails } from './Inspector'
+import { Inspector } from './Inspector'
 import { customAgent, type Agent, type AgentNode } from './graph'
 import type { WorkspaceHook } from './workspace'
 
@@ -19,13 +19,13 @@ function validConnection(connection: Edge | Connection) {
 }
 
 export function Editor({
-  useWorkspace, templates = [], nodeTypes = defaultNodeTypes, displayEdges, agentDetails, activity,
+  useWorkspace, templates = [], nodeTypes = defaultNodeTypes, displayEdges, openAgent, activity,
 }: {
   useWorkspace: WorkspaceHook
   templates?: readonly Agent[]
   nodeTypes?: NodeTypes
   displayEdges?: Edge[]
-  agentDetails?: AgentDetails
+  openAgent?: (nodeId: string) => void
   activity?: ReactNode
 }) {
   const nodes = useWorkspace((state) => state.nodes)
@@ -66,6 +66,7 @@ export function Editor({
           <ReactFlow nodes={nodes} edges={displayEdges ?? edges} nodeTypes={nodeTypes}
             onNodesChange={onNodesChange} onEdgesChange={onEdgesChange}
             onConnect={connect} onReconnect={reconnect} isValidConnection={validConnection}
+            onNodeDoubleClick={openAgent ? (_, node) => openAgent(node.id) : undefined}
             defaultEdgeOptions={defaultEdgeOptions} colorMode="dark" fitView
             fitViewOptions={{ padding: 0.2, maxZoom: 1.2 }} minZoom={0.2} maxZoom={2}
             deleteKeyCode={['Backspace', 'Delete']} attributionPosition="bottom-left">
@@ -75,7 +76,7 @@ export function Editor({
           </ReactFlow>
           <div className="canvas-label"><GitFork size={15} /><span>Agent network</span><span className="canvas-count">{nodes.length} agents · {edges.length} links</span></div>
         </section>
-        <Inspector useWorkspace={useWorkspace} agentDetails={agentDetails} />
+        <Inspector useWorkspace={useWorkspace} openAgent={openAgent} />
         {activity}
       </main>
   )

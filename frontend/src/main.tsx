@@ -5,6 +5,5 @@ import '@xyflow/react/dist/style.css'
 import './style.css'
 import './workspace/workspace.css'
 import './pitwall/activity.css'
-import './harness/harness.css'
 
 createRoot(document.getElementById('root')!).render(<ReactFlowProvider><App /></ReactFlowProvider>)

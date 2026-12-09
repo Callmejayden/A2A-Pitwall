@@ -21,8 +21,6 @@
 .trace-time { font: 10px ui-monospace, monospace; padding-top: 3px; }
 
 
-.inspector-disclosure { border-top: 1px solid var(--line); padding-top: 9px; }
-.inspector-disclosure > summary { cursor: pointer; color: var(--orange); }
 
 
 .standalone-harness {

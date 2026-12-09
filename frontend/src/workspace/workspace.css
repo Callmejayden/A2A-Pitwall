@@ -61,3 +61,6 @@ main.editor-only { grid-template-rows: minmax(320px, 1fr); }
 @media (max-width: 760px) {
   main.editor-only { grid-template-rows: 420px auto auto; }
 }
+
+.open-setup { display: flex; align-items: center; justify-content: center; gap: 7px; border: 1px solid #80563d; background: #392a22; color: #ffc6a1; border-radius: 6px; padding: 7px 9px; }
+.open-setup:hover { background: #533829; }
