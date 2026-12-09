@@ -30,8 +30,8 @@ Open the activity timeline to show who sent, reviewed, and replied, with elapsed
 
 ## Set up an agent
 
-1. Select an agent and click **Open agent setup** in the inspector, or double-click its card. **Back to network** returns to the main graph.
-2. Select **agent.md** to draft instructions. The draft is browser-local.
+1. Select an agent and click **Open agent setup** in the inspector, or double-click its card. **Back to network** returns to the main graph. The setup URL reopens the same agent in a browser that has that workspace.
+2. Select a node on the canvas or use **Setup resources**. Open **agent.md** to draft instructions. The draft is browser-local.
 3. Select **Ollama model**, choose from **Installed models** or enter a tag manually, then click **Create harness** or **Update harness**. This applies the model and current instructions to the live instance. Send a test prompt to inspect the reply and request trace. If you edit the model or instructions later, the panel shows the applied model and asks you to update the harness before testing again.
 4. Add and name MCP servers and tools under **Resources**. Set a tool's source in the inspector or connect a server's output handle to the tool's input handle. Connecting the agent directly makes it a direct tool plan.
 

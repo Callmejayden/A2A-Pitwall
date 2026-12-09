@@ -1,9 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   Background, Controls, Handle, MarkerType, Position, ReactFlow, ReactFlowProvider,
   type Connection, type Edge, type Node, type NodeProps,
 } from '@xyflow/react'
-import { ArrowLeft, Bot, Cpu, FileText, Plug, Plus, Settings2, Trash2, Wrench } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Bot, Cpu, FileText, Plug, Plus, Settings2, Trash2, Wrench } from 'lucide-react'
 import { HarnessPanel, type HarnessGraph } from '../harness/HarnessPanel'
 import { initialDraft, useSetup, type Resource } from './configuration'
 import '../harness/harness.css'
@@ -34,6 +34,11 @@ export function AgentSetup({ agent, draftKey, readGraph, close }: {
   close: () => void
 }) {
   const [selected, setSelected] = useState('agent')
+  const backButton = useRef<HTMLButtonElement>(null)
+  const inspector = useRef<HTMLElement>(null)
+  useEffect(() => {
+    backButton.current?.focus({ preventScroll: true })
+  }, [])
   const draft = useSetup((state) => state.drafts[draftKey] ?? initialDraft)
   const update = useSetup((state) => state.update)
   const { configuration, positions } = draft
@@ -41,6 +46,14 @@ export function AgentSetup({ agent, draftKey, readGraph, close }: {
   const name = agent.name.trim() || 'Untitled agent'
   const servers = resources.filter((resource) => resource.kind === 'mcp')
   const activeResource = resources.find(({ id }) => id === selected)
+
+  function inspectResource(id: string) {
+    setSelected(id)
+    if (window.matchMedia('(max-width: 760px)').matches) {
+      inspector.current?.focus({ preventScroll: true })
+      inspector.current?.scrollIntoView({ block: 'start' })
+    }
+  }
 
   function editConfiguration(patch: Partial<typeof configuration>) {
     update(draftKey, (current) => ({
@@ -64,7 +77,7 @@ export function AgentSetup({ agent, draftKey, readGraph, close }: {
       configuration: { ...current.configuration, resources: [...current.configuration.resources, resource] },
       positions: { ...current.positions, [id]: position },
     }))
-    setSelected(id)
+    inspectResource(id)
   }
 
   function remove(id: string) {
@@ -107,7 +120,8 @@ export function AgentSetup({ agent, draftKey, readGraph, close }: {
   return (
     <div className="app">
       <header className="topbar">
-        <button className="setup-back" onClick={close}><ArrowLeft size={16} /> Back to network</button>
+        <a className="skip-link" href="#workspace-main">Skip to setup graph</a>
+        <button ref={backButton} className="setup-back" onClick={close}><ArrowLeft size={16} aria-hidden="true" /> Back to network</button>
       </header>
       <section className="workspace-header">
         <div className="workspace-heading">
@@ -115,13 +129,26 @@ export function AgentSetup({ agent, draftKey, readGraph, close }: {
           <div><h1>{name}</h1><p>Agent setup · {agent.role || 'Agent'}</p></div>
         </div>
       </section>
-      <main className="setup-layout">
+      <main id="workspace-main" tabIndex={-1} className="setup-layout">
         <aside className="library setup-library" aria-label="Setup resources">
-          <h2><Plug size={16} /> Resources</h2>
+          <h2><Settings2 size={16} aria-hidden="true" /> Setup resources</h2>
           <div className="library-content">
-            <button className="add-agent" onClick={() => add('mcp')}><Plus size={15} /> MCP server</button>
-            <button className="add-agent" onClick={() => add('tool')}><Plus size={15} /> Tool</button>
-            <p>MCP servers and tools are saved as plans. Drag a connection to assign a tool to a server.</p>
+            <div className="setup-resources" role="group" aria-label="Inspect a setup node">
+              {cards.map(({ id, data }) => {
+                const Icon = icons[data.kind]
+                return (
+                  <button key={id} className={`setup-resource setup-${data.kind}`}
+                    aria-pressed={id === selected} onClick={() => inspectResource(id)}>
+                    <span className="setup-icon"><Icon size={15} aria-hidden="true" /></span>
+                    <span>{id === 'agent' ? 'Agent identity' : data.title}</span>
+                  </button>
+                )
+              })}
+            </div>
+            <div className="setup-add">
+              <button className="add-agent" onClick={() => add('mcp')} aria-label="Add MCP server"><Plus size={15} aria-hidden="true" /> MCP server</button>
+              <button className="add-agent" onClick={() => add('tool')} aria-label="Add tool"><Plus size={15} aria-hidden="true" /> Tool</button>
+            </div>
           </div>
         </aside>
         <section className="canvas" aria-label="Agent setup canvas">
@@ -147,47 +174,48 @@ export function AgentSetup({ agent, draftKey, readGraph, close }: {
                   editResource({ ...tool, serverId: connection.source === 'agent' ? '' : connection.source })
                 }
               }}>
-              <Background gap={21} size={1.2} color="#3a3737" />
+              <Background gap={22} size={1.2} color="#38404c" />
               <Controls position="bottom-left" showInteractive={false} />
             </ReactFlow>
           </ReactFlowProvider>
-          <div className="canvas-label"><Settings2 size={15} /> Setup graph</div>
+          <div className="canvas-label"><Settings2 size={15} aria-hidden="true" /> Setup graph</div>
+          {resources.length > 0 && <div className="setup-legend"><i aria-hidden="true" /> Planned connection</div>}
         </section>
-        <aside className="inspector" aria-label="Setup inspector">
-          <h2><Settings2 size={16} /> Inspector</h2>
+        <aside ref={inspector} tabIndex={-1} className="inspector" aria-label="Setup inspector">
+          <h2><Settings2 size={16} aria-hidden="true" /> Inspector</h2>
           <div className="details">
             {selected === 'agent' && <>
-              <strong>Agent identity</strong>
+              <h3>Agent identity</h3>
               <div className="metadata"><span>Role</span><strong>{agent.role || 'Agent'}</strong></div>
               {agent.description && <p>{agent.description}</p>}
-              <button className="harness-action" onClick={() => setSelected('model')}>Configure model</button>
-              <button className="harness-action" onClick={() => setSelected('instructions')}>Edit agent.md</button>
+              <button className="open-setup" onClick={() => setSelected('model')}>Configure model <ArrowRight size={15} aria-hidden="true" /></button>
+              <button className="secondary" onClick={() => setSelected('instructions')}>Edit agent.md</button>
             </>}
             {selected === 'model' && <HarnessPanel nodeId={agent.id} readGraph={readGraph} instructions={instructions}
               modelDraft={{ value: model, onChange: (value) => editConfiguration({ model: value }) }} />}
             {selected === 'instructions' && <>
-              <strong>Instructions draft</strong>
-              <label>agent.md<textarea rows={12} maxLength={8000} value={instructions}
+              <h3>Instructions draft</h3>
+              <label>agent.md<textarea name="instructions" className="mono" rows={12} maxLength={8000} value={instructions}
                 onChange={(event) => editConfiguration({ instructions: event.target.value })} /></label>
               <small>Saved in this browser. Create or update the harness to use these instructions in Ollama.</small>
             </>}
             {activeResource && <>
-              <strong>{activeResource.kind === 'mcp' ? 'MCP server plan' : 'Tool plan'}</strong>
-              <label>Name<input value={activeResource.name} maxLength={100}
+              <h3>{activeResource.kind === 'mcp' ? 'MCP server plan' : 'Tool plan'}</h3>
+              <label>Name<input name="resource-name" autoComplete="off" value={activeResource.name} maxLength={100}
                 onChange={(event) => editResource({ ...activeResource, name: event.target.value })} /></label>
               {activeResource.kind === 'mcp' ? (
-                <label>Endpoint URL<input value={activeResource.endpoint} maxLength={500} placeholder="https://example.com/mcp"
+                <label>Endpoint URL<input name="mcp-endpoint" type="url" spellCheck={false} autoComplete="off" value={activeResource.endpoint} maxLength={500} placeholder="https://example.com/mcp…"
                   onChange={(event) => editResource({ ...activeResource, endpoint: event.target.value })} /></label>
               ) : <>
-                <label>Source<select value={activeResource.serverId}
+                <label>Source<select name="tool-source" value={activeResource.serverId}
                   onChange={(event) => editResource({ ...activeResource, serverId: event.target.value })}>
                   <option value="">Direct tool</option>
                   {servers.map((server) => <option key={server.id} value={server.id}>{server.name || 'MCP server'}</option>)}
                 </select></label>
-                <label>Description<textarea rows={4} value={activeResource.description} maxLength={1000}
+                <label>Description<textarea name="tool-description" rows={4} value={activeResource.description} maxLength={1000}
                   onChange={(event) => editResource({ ...activeResource, description: event.target.value })} /></label>
               </>}
-              <small>Planned only. These settings do not connect to servers or execute tools.</small>
+              <small>Planned resources are saved locally. MCP discovery and tool execution are inactive.</small>
               <button className="delete" onClick={() => remove(activeResource.id)}><Trash2 size={15} /> Remove {activeResource.kind === 'tool' ? 'tool' : 'server'}</button>
             </>}
           </div>

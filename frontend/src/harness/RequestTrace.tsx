@@ -55,7 +55,7 @@ export function RequestTrace({ endpoint, current }: { endpoint: string; current:
 
   return (
     <section className="request-trace" aria-label="Ollama request trace">
-      <h3><ListTree size={15} /> Ollama request trace</h3>
+      <h3><ListTree size={15} aria-hidden="true" /> Ollama request trace</h3>
       <div className="trace-status" role="status">
         <strong className={status === 'failed' ? 'harness-error' : undefined}>{status}</strong>
         {matching?.http_status && <span>HTTP {matching.http_status}</span>}

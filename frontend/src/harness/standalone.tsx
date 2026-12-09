@@ -1,4 +1,6 @@
 import { createRoot } from 'react-dom/client'
+import { Cpu } from 'lucide-react'
+import { Topbar } from '../ui/Topbar'
 import { HarnessPanel, type HarnessGraph } from './HarnessPanel'
 import '../style.css'
 import './harness.css'
@@ -14,12 +16,15 @@ const graph: HarnessGraph = {
 
 createRoot(document.getElementById('root')!).render(
   <div className="app">
-    <header className="topbar">
-      <h1>Local harness</h1>
-      <a className="workspace-nav" href="./">Pitwall demo</a>
-    </header>
-    <div className="standalone-harness">
+    <Topbar active="harness" />
+    <section className="workspace-header">
+      <div className="workspace-heading">
+        <span className="workspace-icon"><Cpu size={24} aria-hidden="true" /></span>
+        <div><h1>Local harness</h1><p>Test a model and inspect its request trace</p></div>
+      </div>
+    </section>
+    <main id="workspace-main" className="standalone-harness" tabIndex={-1}>
       <HarnessPanel nodeId={nodeId} readGraph={() => graph} />
-    </div>
+    </main>
   </div>,
 )

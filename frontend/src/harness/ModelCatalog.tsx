@@ -28,13 +28,13 @@ export function ModelCatalog({ onChoose, disabled }: {
       <div className="model-catalog-header">
         <strong>Installed models</strong>
         <button type="button" className="model-refresh" onClick={() => setRevision((value) => value + 1)} disabled={loading}>
-          <RefreshCw size={13} /> Refresh
+          <RefreshCw size={13} aria-hidden="true" /> Refresh
         </button>
       </div>
       {loading ? <small role="status">Checking local Ollama…</small> : result.error ? (
         <small role="status">{result.error} You can still enter a tag manually.</small>
       ) : result.tags.length === 0 ? <small role="status">No models installed. Use Ollama to install a model.</small> : (
-        <select aria-label="Installed models" value="" disabled={disabled}
+        <select name="installed-model" aria-label="Installed models" value="" disabled={disabled}
           onChange={(event) => onChoose(event.target.value)}>
           <option value="" disabled>Choose an installed model</option>
           {result.tags.map((tag) => <option key={tag} value={tag}>{tag}</option>)}

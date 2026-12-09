@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { Cpu } from 'lucide-react'
+import { Check, Cpu, Send } from 'lucide-react'
 import { ModelCatalog } from './ModelCatalog'
 import { jsonRequest, request } from './api'
 import { RequestTrace, type PromptRequestState } from './RequestTrace'
@@ -122,30 +122,37 @@ export function HarnessPanel({ nodeId, readGraph, modelDraft, instructions }: {
 
   return (
     <section className="harness" aria-label="Ollama harness">
-      <h3><Cpu size={15} /> Ollama harness</h3>
+      <div className="harness-heading">
+        <span className="harness-icon"><Cpu size={19} aria-hidden="true" /></span>
+        <div><h3>Ollama harness</h3><small>{instance ? 'Configured instance' : 'Local model configuration'}</small></div>
+      </div>
       <ModelCatalog onChoose={setModel} disabled={busy} />
-      <form onSubmit={configure}>
-        <label>Model tag<input value={model} onChange={(event) => setModel(event.target.value)}
-          placeholder="Installed Ollama model tag" maxLength={200} required disabled={busy} /></label>
-        <button className="harness-action" disabled={busy || !model.trim()}>{instance ? 'Update harness' : 'Create harness'}</button>
-        {instructions !== undefined && <small>Create or update the harness to apply the model and agent.md together.</small>}
+      <form className="harness-config" onSubmit={configure}>
+        <label>Model tag<input name="model" autoComplete="off" spellCheck={false}
+          value={model} onChange={(event) => setModel(event.target.value)}
+          placeholder="e.g. qwen3:8b…" maxLength={200} required disabled={busy} /></label>
+        {instructions !== undefined && <small>Apply the model and agent.md together.</small>}
+        <button className="primary" disabled={busy || !model.trim()}>
+          <Check size={15} aria-hidden="true" /> {instance ? 'Update harness' : 'Create harness'}
+        </button>
       </form>
-      {instance && <>
+      {instance && <section className="harness-test" aria-label="Test prompt">
+        <h3>Test prompt</h3>
         <p className="harness-status">Instance ready · {instance.model}</p>
         {draftChanged && <p className="harness-draft" role="status">Draft changed. Update the harness before testing.</p>}
-        <p className="harness-links">{instance.outgoing.length > 0
-          ? `Configured links: ${instance.outgoing.join(', ')}`
-          : 'No outgoing links configured'}</p>
+        {instance.outgoing.length > 0 && <p className="harness-links">Configured links: {instance.outgoing.join(', ')}</p>}
         <form onSubmit={send}>
-          <label>Prompt<textarea value={prompt} onChange={(event) => setPrompt(event.target.value)}
+          <label>Prompt<textarea name="prompt" value={prompt} onChange={(event) => setPrompt(event.target.value)}
             rows={3} maxLength={8000} required disabled={busy || checkingInstructions || Boolean(draftChanged)} /></label>
-          <button className="harness-action" disabled={busy || checkingInstructions || draftChanged || !prompt.trim()}>Send prompt</button>
+          <button className="secondary" disabled={busy || checkingInstructions || draftChanged || !prompt.trim()}>
+            <Send size={14} aria-hidden="true" /> Send prompt
+          </button>
         </form>
+        {reply && <div className="harness-reply" role="status"><strong>Model reply</strong><p>{reply}</p></div>}
         <RequestTrace key={configurationVersion} endpoint={base} current={promptRequest} />
-        {reply && <div className="harness-reply" role="status">{reply}</div>}
         <button className="delete" onClick={remove} disabled={busy}>Remove harness</button>
-      </>}
-      {busy && <p role="status">Working…</p>}
+      </section>}
+      {busy && <p className="harness-feedback" role="status">Working…</p>}
       {error && <p className="harness-error" role="alert">{error}</p>}
     </section>
   )
