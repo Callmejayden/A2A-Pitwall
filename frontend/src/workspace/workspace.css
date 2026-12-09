@@ -34,27 +34,27 @@
   min-height: 37px; padding: 6px 8px; background: var(--raised); border: 1px solid var(--line-strong);
   color: var(--text); border-radius: 6px; font-size: 12px; font-weight: 650;
 }
-.add-agent svg { color: var(--orange); }
-.add-agent:hover { border-color: var(--orange); }
+.add-agent svg { color: var(--accent); }
+.add-agent:hover { border-color: var(--accent); }
 
 .canvas { position: relative; min-width: 0; min-height: 0; background: var(--canvas); }
 .canvas-label {
   pointer-events: none; position: absolute; top: 13px; left: 13px; display: flex; gap: 8px; align-items: center;
   padding: 7px 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; font-size: 12px;
 }
-.canvas-label svg { color: var(--orange); }
+.canvas-label svg { color: var(--accent); }
 .canvas-count { color: var(--muted); border-left: 1px solid var(--line-strong); padding-left: 8px; font: 11px var(--mono); }
 .canvas-empty {
   position: absolute; inset: 0; display: grid; place-content: center; justify-items: center;
   gap: 12px; padding: 20px; color: var(--muted); text-align: center; pointer-events: none;
 }
-.canvas-empty svg { color: var(--orange); }
+.canvas-empty svg { color: var(--accent); }
 .canvas-empty button { pointer-events: auto; }
 .react-flow {
   --xy-background-color: transparent;
   --xy-edge-stroke-width: 1.8;
   --xy-edge-stroke: #8491a5;
-  --xy-edge-stroke-selected: var(--orange);
+  --xy-edge-stroke-selected: var(--accent);
   --xy-controls-button-background-color: var(--panel);
   --xy-controls-button-background-color-hover: var(--raised);
   --xy-controls-button-color: var(--text);
@@ -67,14 +67,14 @@
 .react-flow__attribution { background: var(--panel); }
 .react-flow__attribution a { color: var(--muted); }
 .react-flow__handle { width: 10px; height: 10px; border: 2px solid #a9b4c5; background: var(--canvas); }
-.react-flow__handle:hover, .react-flow__handle.connectingfrom, .react-flow__handle.valid { border-color: var(--orange); background: var(--accent-surface); }
+.react-flow__handle:hover, .react-flow__handle.connectingfrom, .react-flow__handle.valid { border-color: var(--accent); background: var(--accent-surface); }
 
 .agent {
   width: 215px; background: var(--raised); border: 1px solid var(--line-strong); border-radius: 9px;
   box-shadow: 0 6px 18px #0005;
 }
-.agent.is-selected { border-color: var(--orange); box-shadow: 0 0 0 3px #ffab7326, 0 6px 18px #0005; }
-.react-flow__node:focus-visible .agent, .react-flow__node:focus-visible .setup-node { outline: 2px solid var(--orange); outline-offset: 4px; }
+.agent.is-selected { border-color: var(--accent); box-shadow: 0 0 0 3px #85b5ff26, 0 6px 18px #0005; }
+.react-flow__node:focus-visible .agent, .react-flow__node:focus-visible .setup-node { outline: 2px solid var(--accent); outline-offset: 4px; }
 .agent-body, .detail-heading { display: flex; align-items: center; gap: 10px; }
 .agent-body { padding: 13px 12px; }
 .agent-body > div, .detail-heading > div { min-width: 0; }
@@ -84,7 +84,7 @@
   background: #35405a; color: #cedaff;
 }
 .template .agent-icon { height: 28px; width: 28px; }
-.agent-icon.engineer { background: #4c3123; color: #ffb385; }
+.agent-icon.engineer { background: #293e59; color: #98c1ff; }
 .agent-icon.telemetry { background: #1d3c42; color: #93d9d3; }
 .agent-icon.strategy { background: #40334f; color: #ddbdff; }
 .agent-footer {
@@ -93,7 +93,7 @@
 }
 .status { display: flex; align-items: center; gap: 6px; }
 .status i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-.status.running { color: var(--orange); }
+.status.running { color: var(--accent); }
 .status.complete { color: var(--green); }
 
 .details { display: grid; gap: 13px; padding: 16px; font-size: 13px; }
@@ -108,10 +108,10 @@
 .empty { margin: 16px; color: var(--muted); font-size: 13px; }
 .open-setup {
   display: flex; align-items: center; justify-content: center; gap: 7px; min-height: 38px;
-  border: 1px solid #80563d; background: var(--accent-surface); color: var(--orange);
+  border: 1px solid #577db0; background: var(--accent-surface); color: var(--accent);
   border-radius: 6px; padding: 7px 9px; font-weight: 650;
 }
-.open-setup:hover { border-color: var(--orange); }
+.open-setup:hover { border-color: var(--accent); }
 :is(.library, .inspector) :is(button, input, select, textarea) { scroll-margin-top: 50px; }
 
 @media (prefers-reduced-motion: reduce) {

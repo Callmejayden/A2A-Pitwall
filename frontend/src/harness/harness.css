@@ -14,7 +14,7 @@
 .harness-links, .harness-feedback { color: var(--muted); }
 .harness-error, .harness-draft { border-left: 2px solid currentColor; padding: 7px 8px; background: var(--canvas); }
 .harness-error { color: #ffb1a9; }
-.harness-draft { color: var(--orange); }
+.harness-draft { color: var(--accent); }
 .harness-reply { background: var(--canvas); border: 1px solid var(--line); border-radius: 6px; padding: 9px; max-height: 240px; overflow: auto; }
 .harness-reply p { white-space: pre-wrap; margin-top: 5px; }
 
@@ -34,5 +34,5 @@
 }
 .model-catalog { display: grid; gap: 5px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); }
 .model-catalog-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.model-refresh { display: flex; align-items: center; gap: 5px; min-height: 32px; padding-inline: 4px; color: var(--orange); }
-.model-refresh:hover:not(:disabled) { color: #ffd4b8; }
+.model-refresh { display: flex; align-items: center; gap: 5px; min-height: 32px; padding-inline: 4px; color: var(--accent); }
+.model-refresh:hover:not(:disabled) { color: #d4e5ff; }

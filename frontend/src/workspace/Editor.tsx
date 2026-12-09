@@ -8,7 +8,7 @@ import type { WorkspaceHook } from './workspace'
 
 const defaultNodeTypes = { agent: AgentCard }
 const defaultEdgeOptions = {
-  labelStyle: { fill: '#cec5ba', fontSize: 11 },
+  labelStyle: { fill: '#d6dce5', fontSize: 11 },
   labelBgStyle: { fill: '#252323', fillOpacity: 1 },
   labelBgPadding: [7, 5] as [number, number],
   labelBgBorderRadius: 5,
@@ -73,7 +73,7 @@ export function Editor({
             deleteKeyCode={['Backspace', 'Delete']} attributionPosition="bottom-left">
             <Background gap={22} size={1.2} color="#38404c" />
             <Controls position="bottom-left" showInteractive={false} />
-            <MiniMap position="bottom-right" pannable zoomable nodeColor="#75482f" maskColor="#101012a8" />
+            <MiniMap position="bottom-right" pannable zoomable nodeColor="#678aba" maskColor="#101012a8" />
           </ReactFlow>
           <div className="canvas-label"><GitFork size={15} aria-hidden="true" /><span>Agent network</span><span className="canvas-count">{nodes.length} agents · {edges.length} links</span></div>
           {nodes.length === 0 && <div className="canvas-empty">

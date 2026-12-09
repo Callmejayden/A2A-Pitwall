@@ -6,7 +6,7 @@
 .setup-layout > .canvas { grid-area: canvas; }
 .setup-layout > .inspector { grid-area: inspector; }
 .setup-back { display: flex; align-items: center; gap: 8px; min-height: 44px; color: var(--muted); }
-.setup-back:hover { color: var(--orange); }
+.setup-back:hover { color: var(--accent); }
 .setup-resources { display: grid; gap: 4px; }
 .setup-resource {
   display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 5px 7px; min-width: 0;
@@ -22,11 +22,11 @@
   width: 188px; min-height: 68px; padding: 12px; display: flex; align-items: center; gap: 9px;
   border: 1px solid var(--line-strong); border-radius: 8px; background: var(--raised); box-shadow: 0 4px 12px #0005;
 }
-.setup-node.selected { border-color: var(--orange); box-shadow: 0 0 0 3px #ffab7326; }
+.setup-node.selected { border-color: var(--accent); box-shadow: 0 0 0 3px #85b5ff26; }
 .setup-node > div { min-width: 0; }
 .setup-node strong, .setup-node small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .setup-node small { font-size: 11px; }
-.setup-icon { display: grid; place-items: center; width: 33px; height: 33px; border-radius: 6px; flex: none; color: var(--orange); background: #4c3123; }
+.setup-icon { display: grid; place-items: center; width: 33px; height: 33px; border-radius: 6px; flex: none; color: var(--accent); background: #293e59; }
 .setup-model .setup-icon { color: #93d9d3; background: #1d3c42; }
 .setup-instructions .setup-icon { color: #ceceff; background: #323b58; }
 .setup-mcp .setup-icon, .setup-tool .setup-icon { color: #ddbdff; background: #40334f; }

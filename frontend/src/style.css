@@ -1,18 +1,18 @@
 :root {
   color: #eff2f7;
-  background: #101319;
+  background: #202226;
   font: 14px/1.5 "Inter", "Segoe UI", system-ui, sans-serif;
   color-scheme: dark;
-  --surface: #101319;
-  --canvas: #0f1218;
-  --panel: #171b23;
-  --raised: #1d2330;
-  --line: #2e3542;
-  --line-strong: #465164;
+  --surface: #202226;
+  --canvas: #252628;
+  --panel: #2c2e31;
+  --raised: #373a3f;
+  --line: #414449;
+  --line-strong: #59616c;
   --text: #eff2f7;
   --muted: #a9b4c5;
-  --orange: #ffab73;
-  --accent-surface: #372820;
+  --accent: #85b5ff;
+  --accent-surface: #243956;
   --green: #91d4ac;
   --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Consolas, monospace;
 }
@@ -23,9 +23,9 @@ ol { padding: 0; list-style: none; }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; background: transparent; border: 0; padding: 0; touch-action: manipulation; }
 button:disabled { cursor: default; opacity: .56; }
-a, button { -webkit-tap-highlight-color: #ffab7333; }
+a, button { -webkit-tap-highlight-color: #85b5ff33; }
 a:focus-visible, button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible {
-  outline: 2px solid var(--orange);
+  outline: 2px solid var(--accent);
   outline-offset: 3px;
 }
 svg { display: block; flex-shrink: 0; }
@@ -44,7 +44,7 @@ h2, h3 { text-wrap: balance; }
 .brand { display: flex; align-items: center; gap: 9px; font-size: 17px; font-weight: 760; color: var(--text); text-decoration: none; }
 .brand > span {
   display: grid; place-items: center; width: 29px; height: 29px;
-  background: var(--orange); color: #29180e; border-radius: 7px;
+  background: var(--accent); color: #10233e; border-radius: 7px;
 }
 .app-nav { display: flex; align-items: stretch; gap: 4px; align-self: stretch; }
 .app-nav a {
@@ -52,9 +52,9 @@ h2, h3 { text-wrap: balance; }
   color: var(--muted); text-decoration: none; border-bottom: 2px solid transparent; font-size: 13px;
 }
 .app-nav a:hover { background: var(--panel); color: var(--text); }
-.app-nav [aria-current] { border-bottom-color: var(--orange); color: var(--text); }
-.app-nav [aria-current] svg { color: var(--orange); }
-.skip-link { position: fixed; z-index: 100; top: 7px; left: 10px; padding: 9px 12px; background: var(--orange); color: #261408; transform: translateY(-150%); }
+.app-nav [aria-current] { border-bottom-color: var(--accent); color: var(--text); }
+.app-nav [aria-current] svg { color: var(--accent); }
+.skip-link { position: fixed; z-index: 100; top: 7px; left: 10px; padding: 9px 12px; background: var(--accent); color: #10233e; transform: translateY(-150%); }
 .skip-link:focus { transform: none; }
 
 .workspace-header { min-height: 96px; padding-block: 13px; justify-content: space-between; gap: 12px; background: var(--panel); }
@@ -63,7 +63,7 @@ h2, h3 { text-wrap: balance; }
 .workspace-heading p { color: var(--muted); margin-top: 4px; font-size: 13px; }
 .workspace-icon {
   display: grid; place-items: center; width: 47px; height: 47px; flex: none; border-radius: 10px;
-  background: var(--accent-surface); color: var(--orange); border: 1px solid #704e39;
+  background: var(--accent-surface); color: var(--accent); border: 1px solid #476998;
 }
 .workspace-actions { gap: 14px; }
 .demo-label { color: var(--muted); font-size: 12px; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -71,10 +71,10 @@ h2, h3 { text-wrap: balance; }
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
   min-height: 40px; padding: 8px 13px; border-radius: 7px; font-weight: 680; white-space: nowrap;
 }
-.primary { background: var(--orange); color: #2c1b10; border: 1px solid transparent; }
-.primary:hover:not(:disabled) { background: #ffc59e; }
+.primary { background: var(--accent); color: #10233e; border: 1px solid transparent; }
+.primary:hover:not(:disabled) { background: #accfff; }
 .secondary { border: 1px solid var(--line-strong); background: var(--raised); color: var(--text); }
-.secondary:hover:not(:disabled) { border-color: var(--orange); }
+.secondary:hover:not(:disabled) { border-color: var(--accent); }
 
 :is(.details, .harness) label { display: grid; gap: 5px; min-width: 0; color: var(--muted); font-weight: 550; }
 :is(.details, .harness) :is(input, textarea, select) {

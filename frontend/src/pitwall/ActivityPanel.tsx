@@ -17,7 +17,7 @@ export function ActivityPanel({ open, toggle }: { open: boolean; toggle: () => v
       <div className="activity-header">
         <button className="activity-toggle" aria-expanded={open} aria-controls="simulation-timeline" onClick={toggle}>
           {open ? <ChevronDown size={15} aria-hidden="true" /> : <ChevronRight size={15} aria-hidden="true" />}
-          <Activity size={16} aria-hidden="true" /> Simulation activity <span className="event-count">{events.length}</span>
+          <Activity size={16} aria-hidden="true" /> Run evidence <span className="event-count">{events.length}</span>
         </button>
         {open && events.length > 0 && <button disabled={running} onClick={simulation.getState().clear}>Clear</button>}
       </div>

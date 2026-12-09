@@ -53,7 +53,7 @@ export function App() {
     <div className="app">
       <Topbar active="pitwall" />
       <section className="workspace-header">
-        <div className="workspace-heading"><span className="workspace-icon"><Flag size={24} aria-hidden="true" /></span><div><h1>Pitwall</h1><p>Race strategy simulation</p></div></div>
+        <div className="workspace-heading"><span className="workspace-icon"><Flag size={24} aria-hidden="true" /></span><div><h1>Pitwall</h1><p>Race strategy · Simulated with sample telemetry</p></div></div>
         <div className="workspace-actions">
           <span className="demo-label">{start ? `Start at ${start.data.name.trim() || 'Untitled agent'}` : 'Add an agent to start'}</span>
           <button className="primary" disabled={running || !start} title={start ? `Run from ${start.data.name}` : 'Add an agent to run the demo'} onClick={() => {
