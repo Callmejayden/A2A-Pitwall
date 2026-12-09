@@ -2,12 +2,12 @@
 
 from typing import Any, Callable, Sequence
 
-from agent_runtime.contracts import Message, ModelError, Tool, ToolCall
-from harness.ollama_harness import chat_message
+from agent_runtime.contracts import AgentTimeoutError, Message, ModelError, Tool, ToolCall
+from harness.ollama_harness import OllamaTimeoutError, chat_message
 
 
 class OllamaProvider:
-    name = "ollama_harness.chat"
+    name = "ollama_harness.chat_message"
 
     def __init__(self, request: Callable[..., dict[str, Any]] = chat_message) -> None:
         self.request = request
@@ -23,6 +23,8 @@ class OllamaProvider:
         ]
         try:
             raw = self.request(model, [_to_ollama(message) for message in messages], tools=definitions, timeout=timeout)
+        except OllamaTimeoutError as exc:
+            raise AgentTimeoutError(str(exc)) from exc
         except RuntimeError as exc:
             raise ModelError(str(exc)) from exc
         return _from_ollama(raw)
@@ -33,15 +35,22 @@ def _to_ollama(message: Message) -> dict[str, Any]:
     if message.tool_name is not None:
         raw["tool_name"] = message.tool_name
     if message.calls:
-        raw["tool_calls"] = [
-            {"function": {"index": index, "name": call.name, "arguments": call.arguments}}
-            for index, call in enumerate(message.calls)
-        ]
+        tool_calls = []
+        for index, call in enumerate(message.calls):
+            entry: dict[str, Any] = {
+                "function": {"index": index, "name": call.name, "arguments": call.arguments},
+            }
+            if call.call_id is not None:
+                entry["id"] = call.call_id
+            tool_calls.append(entry)
+        raw["tool_calls"] = tool_calls
     return raw
 
 
 def _from_ollama(raw: dict[str, Any]) -> Message:
-    content = raw.get("content", "")
+    if not isinstance(raw, dict):
+        raise ModelError("Ollama returned an invalid assistant message.")
+    content = "" if raw.get("content") is None else raw.get("content")
     calls = raw.get("tool_calls")
     if calls is None:
         calls = []

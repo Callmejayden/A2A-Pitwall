@@ -4,14 +4,16 @@ The backend runs agents through a replaceable model adapter. Pitwall's simulatio
 
 | Module | Responsibility |
 | --- | --- |
-| `agent_runtime/contracts.py` | Provider interface, messages, tools, and skills |
-| `agent_runtime/runner.py` | One prompt turn with bounded tool calls and metadata-only traces |
+| `agent_runtime/contracts.py` | Provider interface, messages, tools, skills, and runtime error types |
+| `agent_runtime/runner.py` | One prompt turn with bounded tool calls, cancellation checks, and metadata-only traces |
 | `backend/integrations/ollama.py` | Translation between the runtime and Ollama's chat API |
+| `backend/schemas.py` | Pydantic request/response models, identifier patterns, and graph size bounds |
+| `backend/models.py` | Read-only `/api/ollama/models` inventory endpoint for local Ollama |
 | `backend/harnesses.py` | HTTP validation, in-memory agent instances, and request traces |
 | `backend/extensions.py` | Default tool and skill registrations |
-| `backend/main.py` | Composition root. `create_app(provider=…, tools=…, skills=…)` accepts replacements. |
+| `backend/main.py` | Composition root with loopback `Host`/`Origin` and JSON `Content-Type` guards. `create_app(provider=…, tools=…, skills=…)` accepts replacements and only mounts `/api/ollama/models` by default when `provider is None`. |
 
-The core runtime uses the Python standard library. Reuse it by passing a provider and an `AgentConfig` to `run_agent`. The CLI under `harness/` can still send a plain Ollama prompt directly.
+The core runtime uses the Python standard library. Reuse it by passing a provider and an `AgentConfig` to `run_agent`. The CLI under `harness/` can still send a plain Ollama prompt directly. By default, the API only accepts loopback `Host` headers (`127.0.0.1`, `localhost`, `[::1]`), rejects non-loopback `Origin` headers with `403`, and requires `application/json` on `PUT`/`POST` requests (`415`).
 
 ## Enable an extension
 

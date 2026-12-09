@@ -39,6 +39,14 @@ class ModelError(RuntimeError):
     """A provider failure whose message is safe to display to the caller."""
 
 
+class AgentTimeoutError(RuntimeError):
+    """The agent run or model request exceeded its time limit."""
+
+
+class AgentCancelledError(RuntimeError):
+    """The agent run was cancelled before completion."""
+
+
 class ModelProvider(Protocol):
     name: str
 
