@@ -8,10 +8,10 @@ export const agentIcons = { engineer: Headphones, telemetry: Activity, strategy:
 export const AgentCard = memo(function AgentCard({ data, selected, status }: NodeProps<AgentNode> & { status?: 'running' | 'complete' }) {
   const Icon = agentIcons[data.kind]
   return (
-    <article className={`agent ${selected ? 'is-selected' : ''}`}>
+    <article data-kind={data.kind} className={`agent ${selected ? 'is-selected' : ''}`}>
       <Handle type="target" position={Position.Left} aria-label="Incoming connection" />
       <div className="agent-body">
-        <span className={`agent-icon ${data.kind}`}><Icon size={20} /></span>
+        <span className={`agent-icon ${data.kind}`}><Icon size={19} aria-hidden="true" /></span>
         <div><strong>{data.name || 'Untitled agent'}</strong><small>{data.role || 'Agent'}</small></div>
       </div>
       <div className="agent-footer">

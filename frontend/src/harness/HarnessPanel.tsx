@@ -1,5 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { Cpu } from 'lucide-react'
+import { Check, Cpu, Send } from 'lucide-react'
+import { ModelCatalog } from './ModelCatalog'
+import { jsonRequest, request } from './api'
 import { RequestTrace, type PromptRequestState } from './RequestTrace'
 
 export type HarnessGraph = {
@@ -7,32 +9,18 @@ export type HarnessGraph = {
   edges: { source: string; target: string }[]
 }
 
-type Instance = { node_id: string; model: string; outgoing: string[] }
+type Instance = { node_id: string; model: string; outgoing: string[]; instructions_digest: string }
 
-async function request<T>(url: string, options?: RequestInit): Promise<T> {
-  const response = await fetch(url, options).catch((error: unknown) => {
-    if (options?.signal?.aborted) throw error
-    throw new Error('The local harness bridge is unavailable.')
-  })
-  if (response.status === 204) return undefined as T
-  const contentType = response.headers.get('content-type')
-  if (!contentType?.includes('application/json')) {
-    throw new Error('The local harness bridge is unavailable.')
-  }
-  const data = await response.json()
-  if (!response.ok) {
-    throw new Error(typeof data.detail === 'string' ? data.detail : 'Check the model tag and field lengths.')
-  }
-  return data as T
-}
-
-function jsonRequest(method: 'PUT' | 'POST', body: unknown): RequestInit {
-  return { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
-}
-
-export function HarnessPanel({ nodeId, readGraph }: { nodeId: string; readGraph: () => HarnessGraph }) {
+export function HarnessPanel({ nodeId, readGraph, modelDraft, instructions }: {
+  nodeId: string
+  readGraph: () => HarnessGraph
+  modelDraft?: { value: string; onChange: (model: string) => void }
+  instructions?: string
+}) {
   const base = `/api/harnesses/${encodeURIComponent(nodeId)}`
-  const [model, setModel] = useState('')
+  const [localModel, setLocalModel] = useState('')
+  const model = modelDraft?.value ?? localModel
+  const setModel = modelDraft?.onChange ?? setLocalModel
   const [prompt, setPrompt] = useState('')
   const [reply, setReply] = useState('')
   const [instance, setInstance] = useState<Instance | null>(null)
@@ -40,6 +28,22 @@ export function HarnessPanel({ nodeId, readGraph }: { nodeId: string; readGraph:
   const [error, setError] = useState('')
   const [configurationVersion, setConfigurationVersion] = useState(0)
   const [promptRequest, setPromptRequest] = useState<PromptRequestState | null>(null)
+  const [verifiedInstructions, setVerifiedInstructions] = useState<{ text: string; digest: string } | null>(null)
+  const checkingInstructions = instructions !== undefined && verifiedInstructions?.text !== instructions
+  const draftChanged = instance && (
+    model.trim() !== instance.model
+    || (instructions !== undefined && !checkingInstructions && verifiedInstructions?.digest !== instance.instructions_digest)
+  )
+
+  useEffect(() => {
+    if (instructions === undefined) return
+    let current = true
+    void crypto.subtle.digest('SHA-256', new TextEncoder().encode(instructions)).then((digest) => {
+      const hex = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
+      if (current) setVerifiedInstructions({ text: instructions, digest: hex })
+    })
+    return () => { current = false }
+  }, [instructions])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -52,7 +56,7 @@ export function HarnessPanel({ nodeId, readGraph }: { nodeId: string; readGraph:
         }
         const saved: Instance = await response.json()
         setInstance(saved)
-        setModel(saved.model)
+        setLocalModel(saved.model)
       } catch {
         if (!controller.signal.aborted) setError('Start the local harness bridge to use Ollama.')
       } finally {
@@ -79,7 +83,7 @@ export function HarnessPanel({ nodeId, readGraph }: { nodeId: string; readGraph:
     event.preventDefault()
     const graph = readGraph()
     void perform(async () => {
-      const configured = await request<Instance>(base, jsonRequest('PUT', { model, graph }))
+      const configured = await request<Instance>(base, jsonRequest('PUT', { model, graph, instructions }))
       setInstance(configured)
       setConfigurationVersion((version) => version + 1)
       setModel(configured.model)
@@ -90,6 +94,7 @@ export function HarnessPanel({ nodeId, readGraph }: { nodeId: string; readGraph:
 
   function send(event: FormEvent) {
     event.preventDefault()
+    if (!instance || checkingInstructions || draftChanged) return
     void perform(async () => {
       setReply('')
       const id = crypto.randomUUID()
@@ -117,27 +122,37 @@ export function HarnessPanel({ nodeId, readGraph }: { nodeId: string; readGraph:
 
   return (
     <section className="harness" aria-label="Ollama harness">
-      <h3><Cpu size={15} /> Ollama harness</h3>
-      <form onSubmit={configure}>
-        <label>Model tag<input value={model} onChange={(event) => setModel(event.target.value)}
-          placeholder="Installed Ollama model tag" maxLength={200} required disabled={busy} /></label>
-        <button className="harness-action" disabled={busy || !model.trim()}>{instance ? 'Update harness' : 'Create harness'}</button>
+      <div className="harness-heading">
+        <span className="harness-icon"><Cpu size={19} aria-hidden="true" /></span>
+        <div><h3>Ollama harness</h3><small>{instance ? 'Configured instance' : 'Local model configuration'}</small></div>
+      </div>
+      <ModelCatalog onChoose={setModel} disabled={busy} />
+      <form className="harness-config" onSubmit={configure}>
+        <label>Model tag<input name="model" autoComplete="off" spellCheck={false}
+          value={model} onChange={(event) => setModel(event.target.value)}
+          placeholder="e.g. qwen3:8b…" maxLength={200} required disabled={busy} /></label>
+        {instructions !== undefined && <small>Apply the model and agent.md together.</small>}
+        <button className="primary" disabled={busy || !model.trim()}>
+          <Check size={15} aria-hidden="true" /> {instance ? 'Update harness' : 'Create harness'}
+        </button>
       </form>
-      {instance && <>
+      {instance && <section className="harness-test" aria-label="Test prompt">
+        <h3>Test prompt</h3>
         <p className="harness-status">Instance ready · {instance.model}</p>
-        <p className="harness-links">{instance.outgoing.length > 0
-          ? `Configured links: ${instance.outgoing.join(', ')}`
-          : 'No outgoing links configured'}</p>
+        {draftChanged && <p className="harness-draft" role="status">Draft changed. Update the harness before testing.</p>}
+        {instance.outgoing.length > 0 && <p className="harness-links">Configured links: {instance.outgoing.join(', ')}</p>}
         <form onSubmit={send}>
-          <label>Prompt<textarea value={prompt} onChange={(event) => setPrompt(event.target.value)}
-            rows={3} maxLength={8000} required disabled={busy} /></label>
-          <button className="harness-action" disabled={busy || !prompt.trim()}>Send prompt</button>
+          <label>Prompt<textarea name="prompt" value={prompt} onChange={(event) => setPrompt(event.target.value)}
+            rows={3} maxLength={8000} required disabled={busy || checkingInstructions || Boolean(draftChanged)} /></label>
+          <button className="secondary" disabled={busy || checkingInstructions || draftChanged || !prompt.trim()}>
+            <Send size={14} aria-hidden="true" /> Send prompt
+          </button>
         </form>
+        {reply && <div className="harness-reply" role="status"><strong>Model reply</strong><p>{reply}</p></div>}
         <RequestTrace key={configurationVersion} endpoint={base} current={promptRequest} />
-        {reply && <div className="harness-reply" role="status">{reply}</div>}
         <button className="delete" onClick={remove} disabled={busy}>Remove harness</button>
-      </>}
-      {busy && <p role="status">Working…</p>}
+      </section>}
+      {busy && <p className="harness-feedback" role="status">Working…</p>}
       {error && <p className="harness-error" role="alert">{error}</p>}
     </section>
   )

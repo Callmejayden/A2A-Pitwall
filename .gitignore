@@ -5,3 +5,7 @@ dist/
 !.env.example
 .venv/
 __pycache__/
+
+# Project-local design tooling (see skills-lock.json)
+/.agents/skills/design-taste-frontend/
+/.agents/skills/find-skills/

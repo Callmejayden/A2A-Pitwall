@@ -1,6 +1,6 @@
 import { useStore } from 'zustand'
 import { useEffect, useRef } from 'react'
-import { ChevronDown, ChevronRight, Radio, SquareTerminal } from 'lucide-react'
+import { Activity, ChevronDown, ChevronRight, Radio } from 'lucide-react'
 import { demoQuestion, simulation } from './simulation'
 
 export function ActivityPanel({ open, toggle }: { open: boolean; toggle: () => void }) {
@@ -15,10 +15,13 @@ export function ActivityPanel({ open, toggle }: { open: boolean; toggle: () => v
   return (
     <section className="activity" aria-label="Simulation activity">
       <div className="activity-header">
-        <button aria-expanded={open} onClick={toggle}>{open ? <ChevronDown size={15} /> : <ChevronRight size={15} />}<SquareTerminal size={16} /> Simulation activity <span className="event-count">{events.length}</span></button>
+        <button className="activity-toggle" aria-expanded={open} aria-controls="simulation-timeline" onClick={toggle}>
+          {open ? <ChevronDown size={15} aria-hidden="true" /> : <ChevronRight size={15} aria-hidden="true" />}
+          <Activity size={16} aria-hidden="true" /> Run evidence <span className="event-count">{events.length}</span>
+        </button>
         {open && events.length > 0 && <button disabled={running} onClick={simulation.getState().clear}>Clear</button>}
       </div>
-      {open && <div className="activity-body">
+      <div id="simulation-timeline" className="activity-body" hidden={!open}>
         <div className="run-summary" role="status" data-complete={Boolean(summary?.takeaway)}>
           <span>{running ? 'Simulation running' : summary ? 'Simulation complete' : 'Driver request'}</span>
           <strong>{summary?.takeaway || phase || demoQuestion}</strong>
@@ -28,7 +31,7 @@ export function ActivityPanel({ open, toggle }: { open: boolean; toggle: () => v
         <div ref={log} className="activity-content" role="log" aria-label="Simulation events">
           {events.length === 0 ? (
             <div className="activity-empty">
-              <Radio size={17} />
+              <Radio size={19} aria-hidden="true" />
               <div><strong>Ready to run</strong><small>Task sends, reviews, and replies will appear here.</small></div>
             </div>
           ) : events.map((event, index) => {
@@ -42,8 +45,7 @@ export function ActivityPanel({ open, toggle }: { open: boolean; toggle: () => v
             )
           })}
         </div>
-      </div>}
+      </div>
     </section>
   )
 }
-

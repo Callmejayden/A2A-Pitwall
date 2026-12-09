@@ -2,13 +2,13 @@ import { useRef, type ReactNode } from 'react'
 import { Background, Controls, MiniMap, ReactFlow, useReactFlow, type Connection, type Edge, type NodeTypes } from '@xyflow/react'
 import { Box, GitFork, Plus } from 'lucide-react'
 import { AgentCard, agentIcons } from './AgentCard'
-import { Inspector, type AgentDetails } from './Inspector'
+import { Inspector } from './Inspector'
 import { customAgent, type Agent, type AgentNode } from './graph'
 import type { WorkspaceHook } from './workspace'
 
 const defaultNodeTypes = { agent: AgentCard }
 const defaultEdgeOptions = {
-  labelStyle: { fill: '#cec5ba', fontSize: 11 },
+  labelStyle: { fill: '#d6dce5', fontSize: 11 },
   labelBgStyle: { fill: '#252323', fillOpacity: 1 },
   labelBgPadding: [7, 5] as [number, number],
   labelBgBorderRadius: 5,
@@ -19,13 +19,13 @@ function validConnection(connection: Edge | Connection) {
 }
 
 export function Editor({
-  useWorkspace, templates = [], nodeTypes = defaultNodeTypes, displayEdges, agentDetails, activity,
+  useWorkspace, templates = [], nodeTypes = defaultNodeTypes, displayEdges, openAgent, activity,
 }: {
   useWorkspace: WorkspaceHook
   templates?: readonly Agent[]
   nodeTypes?: NodeTypes
   displayEdges?: Edge[]
-  agentDetails?: AgentDetails
+  openAgent?: (nodeId: string) => void
   activity?: ReactNode
 }) {
   const nodes = useWorkspace((state) => state.nodes)
@@ -46,10 +46,12 @@ export function Editor({
   }
 
   return (
-      <main className={activity ? undefined : "editor-only"}>
+      <main id="workspace-main" tabIndex={-1} className={activity ? "network-layout" : "network-layout editor-only"}>
         <aside className="library" aria-label="Agent library">
-          <h2><Box size={16} /> Agent library</h2>
+          <h2><Box size={16} aria-hidden="true" /> Agent library</h2>
           <div className="library-content">
+            <button className="add-agent" onClick={() => add(customAgent)}><Plus size={16} aria-hidden="true" /> Add agent</button>
+            {templates.length > 0 && <h3 className="library-label">Templates</h3>}
             {templates.map((agent) => {
               const { kind } = agent
               const Icon = agentIcons[kind]
@@ -59,23 +61,28 @@ export function Editor({
                 <Plus size={14} className="template-plus" />
               </button>
             })}
-            <button className="add-agent" onClick={() => add(customAgent)}><Plus size={15} /> Add agent</button>
           </div>
         </aside>
         <section ref={canvas} className="canvas" aria-label="Agent canvas">
           <ReactFlow nodes={nodes} edges={displayEdges ?? edges} nodeTypes={nodeTypes}
             onNodesChange={onNodesChange} onEdgesChange={onEdgesChange}
             onConnect={connect} onReconnect={reconnect} isValidConnection={validConnection}
+            onNodeDoubleClick={openAgent ? (_, node) => openAgent(node.id) : undefined}
             defaultEdgeOptions={defaultEdgeOptions} colorMode="dark" fitView
             fitViewOptions={{ padding: 0.2, maxZoom: 1.2 }} minZoom={0.2} maxZoom={2}
             deleteKeyCode={['Backspace', 'Delete']} attributionPosition="bottom-left">
-            <Background gap={21} size={1.2} color="#3a3737" />
+            <Background gap={22} size={1.2} color="#38404c" />
             <Controls position="bottom-left" showInteractive={false} />
-            <MiniMap position="bottom-right" pannable zoomable nodeColor="#75482f" maskColor="#101012a8" />
+            <MiniMap position="bottom-right" pannable zoomable nodeColor="#678aba" maskColor="#101012a8" />
           </ReactFlow>
-          <div className="canvas-label"><GitFork size={15} /><span>Agent network</span><span className="canvas-count">{nodes.length} agents · {edges.length} links</span></div>
+          <div className="canvas-label"><GitFork size={15} aria-hidden="true" /><span>Agent network</span><span className="canvas-count">{nodes.length} agents · {edges.length} links</span></div>
+          {nodes.length === 0 && <div className="canvas-empty">
+            <GitFork size={30} aria-hidden="true" />
+            <p>Add an agent to start your network.</p>
+            <button className="secondary" onClick={() => add(customAgent)}>Add first agent</button>
+          </div>}
         </section>
-        <Inspector useWorkspace={useWorkspace} agentDetails={agentDetails} />
+        <Inspector useWorkspace={useWorkspace} openAgent={openAgent} />
         {activity}
       </main>
   )
