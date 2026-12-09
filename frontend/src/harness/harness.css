@@ -28,3 +28,9 @@
   margin: 20px auto;
   padding: 0 20px 20px;
 }
+
+.model-catalog { display: grid; gap: 6px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.model-catalog-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.model-refresh { display: flex; align-items: center; gap: 5px; color: var(--orange); }
+.model-catalog select { width: 100%; min-width: 0; border: 1px solid #39363c; background: #161618; color: inherit; font: inherit; padding: 7px; border-radius: 6px; }
+.harness-draft { color: #ffc6a1; }

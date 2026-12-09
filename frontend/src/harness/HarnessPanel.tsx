@@ -1,5 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Cpu } from 'lucide-react'
+import { ModelCatalog } from './ModelCatalog'
+import { jsonRequest, request } from './api'
 import { RequestTrace, type PromptRequestState } from './RequestTrace'
 
 export type HarnessGraph = {
@@ -7,28 +9,7 @@ export type HarnessGraph = {
   edges: { source: string; target: string }[]
 }
 
-type Instance = { node_id: string; model: string; outgoing: string[] }
-
-async function request<T>(url: string, options?: RequestInit): Promise<T> {
-  const response = await fetch(url, options).catch((error: unknown) => {
-    if (options?.signal?.aborted) throw error
-    throw new Error('The local harness bridge is unavailable.')
-  })
-  if (response.status === 204) return undefined as T
-  const contentType = response.headers.get('content-type')
-  if (!contentType?.includes('application/json')) {
-    throw new Error('The local harness bridge is unavailable.')
-  }
-  const data = await response.json()
-  if (!response.ok) {
-    throw new Error(typeof data.detail === 'string' ? data.detail : 'Check the model tag and field lengths.')
-  }
-  return data as T
-}
-
-function jsonRequest(method: 'PUT' | 'POST', body: unknown): RequestInit {
-  return { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
-}
+type Instance = { node_id: string; model: string; outgoing: string[]; instructions_digest: string }
 
 export function HarnessPanel({ nodeId, readGraph, modelDraft, instructions }: {
   nodeId: string
@@ -47,6 +28,22 @@ export function HarnessPanel({ nodeId, readGraph, modelDraft, instructions }: {
   const [error, setError] = useState('')
   const [configurationVersion, setConfigurationVersion] = useState(0)
   const [promptRequest, setPromptRequest] = useState<PromptRequestState | null>(null)
+  const [verifiedInstructions, setVerifiedInstructions] = useState<{ text: string; digest: string } | null>(null)
+  const checkingInstructions = instructions !== undefined && verifiedInstructions?.text !== instructions
+  const draftChanged = instance && (
+    model.trim() !== instance.model
+    || (instructions !== undefined && !checkingInstructions && verifiedInstructions?.digest !== instance.instructions_digest)
+  )
+
+  useEffect(() => {
+    if (instructions === undefined) return
+    let current = true
+    void crypto.subtle.digest('SHA-256', new TextEncoder().encode(instructions)).then((digest) => {
+      const hex = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')
+      if (current) setVerifiedInstructions({ text: instructions, digest: hex })
+    })
+    return () => { current = false }
+  }, [instructions])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -97,6 +94,7 @@ export function HarnessPanel({ nodeId, readGraph, modelDraft, instructions }: {
 
   function send(event: FormEvent) {
     event.preventDefault()
+    if (!instance || checkingInstructions || draftChanged) return
     void perform(async () => {
       setReply('')
       const id = crypto.randomUUID()
@@ -125,21 +123,23 @@ export function HarnessPanel({ nodeId, readGraph, modelDraft, instructions }: {
   return (
     <section className="harness" aria-label="Ollama harness">
       <h3><Cpu size={15} /> Ollama harness</h3>
+      <ModelCatalog onChoose={setModel} disabled={busy} />
       <form onSubmit={configure}>
         <label>Model tag<input value={model} onChange={(event) => setModel(event.target.value)}
           placeholder="Installed Ollama model tag" maxLength={200} required disabled={busy} /></label>
         <button className="harness-action" disabled={busy || !model.trim()}>{instance ? 'Update harness' : 'Create harness'}</button>
-        {instructions !== undefined && <small>Apply the current model and agent.md draft when you create or update.</small>}
+        {instructions !== undefined && <small>Create or update the harness to apply the model and agent.md together.</small>}
       </form>
       {instance && <>
         <p className="harness-status">Instance ready · {instance.model}</p>
+        {draftChanged && <p className="harness-draft" role="status">Draft changed. Update the harness before testing.</p>}
         <p className="harness-links">{instance.outgoing.length > 0
           ? `Configured links: ${instance.outgoing.join(', ')}`
           : 'No outgoing links configured'}</p>
         <form onSubmit={send}>
           <label>Prompt<textarea value={prompt} onChange={(event) => setPrompt(event.target.value)}
-            rows={3} maxLength={8000} required disabled={busy} /></label>
-          <button className="harness-action" disabled={busy || !prompt.trim()}>Send prompt</button>
+            rows={3} maxLength={8000} required disabled={busy || checkingInstructions || Boolean(draftChanged)} /></label>
+          <button className="harness-action" disabled={busy || checkingInstructions || draftChanged || !prompt.trim()}>Send prompt</button>
         </form>
         <RequestTrace key={configurationVersion} endpoint={base} current={promptRequest} />
         {reply && <div className="harness-reply" role="status">{reply}</div>}

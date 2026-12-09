@@ -32,7 +32,7 @@ Open the activity timeline to show who sent, reviewed, and replied, with elapsed
 
 1. Select an agent and click **Open agent setup** in the inspector, or double-click its card. **Back to network** returns to the main graph.
 2. Select **agent.md** to draft instructions. The draft is browser-local.
-3. Select **Ollama model**, enter an installed model tag, and click **Create harness** or **Update harness**. This applies the model and current instructions to the live instance. Send a test prompt to inspect the reply and request trace.
+3. Select **Ollama model**, choose from **Installed models** or enter a tag manually, then click **Create harness** or **Update harness**. This applies the model and current instructions to the live instance. Send a test prompt to inspect the reply and request trace. If you edit the model or instructions later, the panel shows the applied model and asks you to update the harness before testing again.
 4. Add and name MCP servers and tools under **Resources**. Set a tool's source in the inspector or connect a server's output handle to the tool's input handle. Connecting the agent directly makes it a direct tool plan.
 
 Each agent has a separate draft for its model, instructions, and resources. Graph positions are saved separately from those settings. MCP and tools are configuration only. The app does not contact MCP endpoints, discover tools, or execute tool plans.
@@ -84,7 +84,7 @@ uv pip install -r backend/requirements.txt
 .venv/bin/python -m uvicorn backend.main:app --host 127.0.0.1 --port 8010
 ```
 
-Check the bridge independently with `curl http://127.0.0.1:8010/api/health`. Instance routes live under `/api/harnesses/{node_id}`. The bridge can configure instances independently of Ollama, and sending a live prompt requires Ollama and the selected model.
+Check the bridge independently with `curl http://127.0.0.1:8010/api/health`. The read-only `/api/ollama/models` endpoint lists installed tags from local Ollama. The model panel can refresh this list and keeps manual entry available when the list is unavailable. Instance routes live under `/api/harnesses/{node_id}`. The bridge can configure instances independently of Ollama, and sending a live prompt requires Ollama and the selected model.
 
 Use **Local harness** for a standalone assistant, or open an agent's setup graph and select **Ollama model**. Enter a model tag and click **Create harness**. Vite forwards `/api` to the local bridge. Use **Update harness** after editing the agent or its connections. Each prompt starts a fresh chat turn, and restarting the bridge clears instances and traces.
 
