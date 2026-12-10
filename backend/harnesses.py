@@ -5,15 +5,14 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from hashlib import sha256
 import logging
-from threading import Event
+from threading import Event, Lock
 from time import monotonic
 from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException
 
-from agent_runtime.contracts import AgentTimeoutError, ModelProvider, Skill, Tool
+from agent_runtime.contracts import AgentCancelledError, AgentTimeoutError, ModelProvider, Skill, Tool
 from agent_runtime.runner import AgentConfig, run_agent
-from harness.ollama_harness import OllamaTimeoutError
 
 from .schemas import (
     InstanceInfo,
@@ -23,6 +22,8 @@ from .schemas import (
     Trace,
     TraceStep,
     is_valid_extension_name,
+    safe_error_detail,
+    sanitize_utf8,
 )
 
 MAX_INSTANCES = 100
@@ -52,8 +53,14 @@ def create_harness_router(
     @router.get("/extensions")
     async def list_extensions() -> dict[str, list[dict[str, str]]]:
         return {
-            "tools": [{"name": tool.name, "description": tool.description} for tool in tools],
-            "skills": [{"name": skill.name, "description": skill.description} for skill in skills],
+            "tools": [
+                {"name": sanitize_utf8(tool.name), "description": sanitize_utf8(tool.description)}
+                for tool in tools
+            ],
+            "skills": [
+                {"name": sanitize_utf8(skill.name), "description": sanitize_utf8(skill.description)}
+                for skill in skills
+            ],
         }
 
     instances: dict[str, Instance] = {}
@@ -144,11 +151,20 @@ def create_harness_router(
         cancel_event = Event()
         loop = get_running_loop()
 
-        def append_step(elapsed_ms: int, function: str, detail: str) -> None:
+        def append_step(
+            elapsed_ms: int,
+            function: str,
+            detail: str,
+            from_worker: bool = False,
+        ) -> None:
+            if from_worker and trace.status != "running":
+                return
+            if trace.steps:
+                elapsed_ms = max(elapsed_ms, trace.steps[-1].elapsed_ms)
             trace.steps.append(TraceStep(
                 elapsed_ms=elapsed_ms,
-                function=function,
-                detail=detail,
+                function=sanitize_utf8(function),
+                detail=sanitize_utf8(detail),
             ))
 
         def step(function: str, detail: str) -> None:
@@ -163,14 +179,22 @@ def create_harness_router(
 
         def runtime_step(function: str, detail: str) -> None:
             elapsed_ms = round((monotonic() - started) * 1000)
-            schedule_on_loop(append_step, elapsed_ms, function, detail)
+            schedule_on_loop(append_step, elapsed_ms, function, detail, True)
 
-        def release_running() -> None:
-            nonlocal running_node
-            if running_node == node_id:
-                running_node = None
+        state_lock = Lock()
+        worker_finished = False
+        cancelled = False
+        released = False
+
+        def release_running_locked() -> None:
+            nonlocal running_node, released
+            if not released:
+                released = True
+                if running_node == node_id:
+                    running_node = None
 
         def run_worker() -> str:
+            nonlocal worker_finished
             try:
                 return run_agent(
                     provider,
@@ -179,20 +203,27 @@ def create_harness_router(
                     trace=runtime_step,
                     cancel_event=cancel_event,
                 )
+            except AgentCancelledError:
+                if cancel_event.is_set():
+                    return ""
+                raise
             finally:
-                if not schedule_on_loop(release_running):
-                    release_running()
+                with state_lock:
+                    worker_finished = True
+                    if cancelled:
+                        release_running_locked()
 
         step("run_prompt", "Validated the prompt and resolved the agent instance.")
         try:
             worker_future = loop.run_in_executor(None, run_worker)
         except BaseException:
-            release_running()
+            with state_lock:
+                release_running_locked()
             raise
         worker_future.add_done_callback(lambda future: future.exception() if not future.cancelled() else None)
 
         try:
-            reply = await shield(worker_future)
+            reply = sanitize_utf8(await shield(worker_future))
             trace.status = "succeeded"
             trace.http_status = 200
             step("run_prompt", "Returning the reply to the inspector.")
@@ -201,22 +232,32 @@ def create_harness_router(
             cancel_event.set()
             trace.status = "failed"
             step("run_prompt", "The prompt request was cancelled.")
+            with state_lock:
+                cancelled = True
+                if worker_finished:
+                    release_running_locked()
             raise
-        except (AgentTimeoutError, OllamaTimeoutError) as exc:
+        except AgentTimeoutError as exc:
             trace.status = "failed"
             trace.http_status = 504
-            step("run_agent", str(exc))
-            raise HTTPException(504, str(exc)) from exc
+            detail = safe_error_detail(exc, "The agent run exceeded its time limit.")
+            step("run_agent", detail)
+            raise HTTPException(504, detail) from exc
         except RuntimeError as exc:
             trace.status = "failed"
             trace.http_status = 502
-            step("run_agent", str(exc))
-            raise HTTPException(502, str(exc)) from exc
+            detail = safe_error_detail(exc, "The agent run failed.")
+            step("run_agent", detail)
+            raise HTTPException(502, detail) from exc
         except Exception as exc:
-            logger.exception("Unexpected error while running prompt for node %s", node_id)
             trace.status = "failed"
             trace.http_status = 500
+            logger.exception("Unexpected error while running prompt for node %s", node_id)
             step("run_prompt", "The bridge encountered an unexpected error.")
             raise HTTPException(500, "The bridge encountered an unexpected error.") from exc
+        finally:
+            with state_lock:
+                if not cancelled:
+                    release_running_locked()
 
     return router

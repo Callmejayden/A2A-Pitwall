@@ -11,7 +11,6 @@ EXTENSION_NAME_PATTERN = r"^[a-zA-Z0-9_-]{1,100}$"
 MODEL_TAG_PATTERN = r"^[a-zA-Z0-9][a-zA-Z0-9_.:/-]{0,199}$"
 
 _EXTENSION_NAME_RE = re.compile(EXTENSION_NAME_PATTERN)
-_MODEL_TAG_RE = re.compile(MODEL_TAG_PATTERN)
 
 NodeId = Annotated[str, StringConstraints(pattern=NODE_ID_PATTERN)]
 ExtensionName = Annotated[str, StringConstraints(pattern=EXTENSION_NAME_PATTERN)]
@@ -26,8 +25,18 @@ def is_valid_extension_name(value: str) -> bool:
     return isinstance(value, str) and bool(_EXTENSION_NAME_RE.fullmatch(value))
 
 
-def is_valid_model_tag(value: str) -> bool:
-    return isinstance(value, str) and bool(_MODEL_TAG_RE.fullmatch(value))
+def sanitize_utf8(value: str | bytes) -> str:
+    if isinstance(value, bytes):
+        return bytes.decode(value, "utf-8", errors="replace")
+    return str.encode(value, "utf-8", errors="replace").decode("utf-8")
+
+
+def safe_error_detail(exc: BaseException, fallback: str) -> str:
+    try:
+        text = str(exc)
+    except Exception:
+        return sanitize_utf8(fallback)
+    return sanitize_utf8(text) or sanitize_utf8(fallback)
 
 
 class Agent(BaseModel, extra="forbid"):

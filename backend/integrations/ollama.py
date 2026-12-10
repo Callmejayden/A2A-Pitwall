@@ -3,6 +3,7 @@
 from typing import Any, Callable, Sequence
 
 from agent_runtime.contracts import AgentTimeoutError, Message, ModelError, Tool, ToolCall
+from backend.schemas import safe_error_detail
 from harness.ollama_harness import OllamaTimeoutError, chat_message
 
 
@@ -24,9 +25,11 @@ class OllamaProvider:
         try:
             raw = self.request(model, [_to_ollama(message) for message in messages], tools=definitions, timeout=timeout)
         except OllamaTimeoutError as exc:
-            raise AgentTimeoutError(str(exc)) from exc
+            raise AgentTimeoutError(
+                safe_error_detail(exc, "Ollama did not respond within the request time limit.")
+            ) from exc
         except RuntimeError as exc:
-            raise ModelError(str(exc)) from exc
+            raise ModelError(safe_error_detail(exc, "The Ollama request failed.")) from exc
         return _from_ollama(raw)
 
 
@@ -48,24 +51,32 @@ def _to_ollama(message: Message) -> dict[str, Any]:
 
 
 def _from_ollama(raw: dict[str, Any]) -> Message:
-    if not isinstance(raw, dict):
+    if type(raw) is not dict:
         raise ModelError("Ollama returned an invalid assistant message.")
-    content = "" if raw.get("content") is None else raw.get("content")
+    raw_content = raw.get("content")
+    content = "" if raw_content is None else raw_content
     calls = raw.get("tool_calls")
     if calls is None:
         calls = []
-    if raw.get("role", "assistant") != "assistant" or not isinstance(content, str) or not isinstance(calls, list):
+    role = raw.get("role", "assistant")
+    if type(role) is not str or role != "assistant" or type(content) is not str or type(calls) is not list:
         raise ModelError("Ollama returned an invalid assistant message.")
 
     tool_calls: list[ToolCall] = []
     for call in calls:
-        function = call.get("function") if isinstance(call, dict) else None
-        if not isinstance(function, dict):
+        if type(call) is not dict:
+            raise ModelError("Ollama returned an invalid tool call.")
+        function = call.get("function")
+        if type(function) is not dict:
             raise ModelError("Ollama returned an invalid tool call.")
         name, arguments = function.get("name"), function.get("arguments")
-        if not isinstance(name, str) or not isinstance(arguments, dict):
-            raise ModelError("Ollama returned an invalid tool call.")
         call_id = call.get("id")
-        tool_calls.append(ToolCall(name, arguments, call_id if isinstance(call_id, str) else None))
+        if (
+            type(name) is not str
+            or type(arguments) is not dict
+            or (call_id is not None and type(call_id) is not str)
+        ):
+            raise ModelError("Ollama returned an invalid tool call.")
+        tool_calls.append(ToolCall(name, arguments, call_id))
 
     return Message("assistant", content, tuple(tool_calls))

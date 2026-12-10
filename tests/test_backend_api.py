@@ -6,7 +6,8 @@ from unittest.mock import Mock, patch
 
 from agent_runtime.contracts import AgentTimeoutError, Message, ModelError, Skill, Tool, ToolCall
 from backend import harnesses as harnesses_module
-from backend.main import create_app
+from backend import models as models_module
+from backend.main import _is_loopback_origin, create_app
 from harness.ollama_harness import OllamaTimeoutError
 
 
@@ -28,6 +29,7 @@ async def asgi_request(
     json_body=None,
     raw_body: bytes | None = None,
     headers: dict[str, str] | None = None,
+    raw_headers: list[tuple[str, str]] | None = None,
     host: str = "127.0.0.1:8010",
 ) -> _ASGIResponse:
     req_headers: dict[str, str] = {"host": host}
@@ -41,6 +43,10 @@ async def asgi_request(
             else:
                 req_headers[key.lower()] = value
 
+    header_pairs = [(k.encode("latin-1"), v.encode("latin-1")) for k, v in req_headers.items()]
+    if raw_headers:
+        header_pairs.extend((k.lower().encode("latin-1"), v.encode("latin-1")) for k, v in raw_headers)
+
     body_bytes = raw_body or b""
     scope = {
         "type": "http",
@@ -51,7 +57,7 @@ async def asgi_request(
         "path": path,
         "raw_path": path.encode("ascii"),
         "query_string": b"",
-        "headers": [(k.encode("latin-1"), v.encode("latin-1")) for k, v in req_headers.items()],
+        "headers": header_pairs,
         "client": ("127.0.0.1", 50000),
         "server": ("127.0.0.1", 8010),
     }
@@ -460,3 +466,658 @@ class BackendApiTests(unittest.IsolatedAsyncioTestCase):
             json_body={"model": "demo", "graph": _sample_graph("node-overflow")},
         )
         self.assertEqual(created.status_code, 200)
+
+    async def test_ollama_models_returns_json_500_on_unexpected_exception(self):
+        app_boom = create_app(
+            provider=self.provider,
+            list_models_fn=Mock(side_effect=ZeroDivisionError("internal detail")),
+        )
+        with self.assertLogs(models_module.logger, level="ERROR"):
+            res = await asgi_request(app_boom, "GET", "/api/ollama/models")
+        self.assertEqual(res.status_code, 500)
+        self.assertTrue(res.headers.get("content-type", "").startswith("application/json"))
+        self.assertEqual(res.json(), {"detail": "The bridge encountered an unexpected error."})
+
+    async def test_cancelled_request_drops_late_worker_trace_steps_and_clamps_elapsed_ms(self):
+        entered = threading.Event()
+        release = threading.Event()
+        late_step_sent = threading.Event()
+
+        def fake_run_agent(provider, config, prompt, *, trace=None, cancel_event=None):
+            if trace:
+                trace("worker", "Started work.")
+            entered.set()
+            release.wait(timeout=5)
+            if trace:
+                trace("worker", "Late step after cancel.")
+                late_step_sent.set()
+            return "Late reply"
+
+        await asgi_request(
+            self.app,
+            "PUT",
+            "/api/harnesses/agent-1",
+            json_body={"model": "demo", "graph": _sample_graph()},
+        )
+
+        with patch.object(harnesses_module, "run_agent", side_effect=fake_run_agent):
+            prompt_task = asyncio.create_task(
+                asgi_request(self.app, "POST", "/api/harnesses/agent-1/prompt", json_body={"prompt": "Go"})
+            )
+            for _ in range(100):
+                if entered.is_set():
+                    break
+                await asyncio.sleep(0.01)
+            self.assertTrue(entered.is_set())
+
+            prompt_task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await prompt_task
+
+            trace_after_cancel = (await asgi_request(self.app, "GET", "/api/harnesses/agent-1/trace")).json()
+            self.assertEqual(trace_after_cancel["status"], "failed")
+            step_count_after_cancel = len(trace_after_cancel["steps"])
+
+            release.set()
+            for _ in range(100):
+                if late_step_sent.is_set():
+                    break
+                await asyncio.sleep(0.01)
+            self.assertTrue(late_step_sent.is_set())
+            # Allow any queued call_soon_threadsafe callbacks and done callbacks to flush.
+            for _ in range(10):
+                await asyncio.sleep(0.01)
+
+            trace_final = (await asgi_request(self.app, "GET", "/api/harnesses/agent-1/trace")).json()
+            self.assertEqual(len(trace_final["steps"]), step_count_after_cancel)
+            self.assertFalse(any(step["detail"] == "Late step after cancel." for step in trace_final["steps"]))
+
+        # Verify monotonic elapsed_ms clamping when a worker timestamp precedes an earlier recorded step.
+        timestamps = iter([100.0, 100.050, 100.010, 100.020])
+
+        def fake_monotonic():
+            return next(timestamps, 100.100)
+
+        def fake_run_agent_monotonic(provider, config, prompt, *, trace=None, cancel_event=None):
+            if trace:
+                trace("worker", "Out-of-order timestamp.")
+            return "Ok"
+
+        with patch.object(harnesses_module, "monotonic", side_effect=fake_monotonic), \
+             patch.object(harnesses_module, "run_agent", side_effect=fake_run_agent_monotonic):
+            res = await asgi_request(
+                self.app, "POST", "/api/harnesses/agent-1/prompt", json_body={"prompt": "Monotonic"},
+            )
+        self.assertEqual(res.status_code, 200)
+        trace_mono = (await asgi_request(self.app, "GET", "/api/harnesses/agent-1/trace")).json()
+        elapsed = [step["elapsed_ms"] for step in trace_mono["steps"]]
+        self.assertGreaterEqual(len(elapsed), 3)
+        self.assertEqual(elapsed, sorted(elapsed))
+
+    async def test_running_node_not_released_before_trace_finalized(self):
+        await asgi_request(
+            self.app,
+            "PUT",
+            "/api/harnesses/agent-1",
+            json_body={"model": "demo", "graph": _sample_graph()},
+        )
+
+        real_shield = harnesses_module.shield
+        observed: dict[str, object] = {}
+
+        async def observing_shield(fut):
+            result = await real_shield(fut)
+            # Worker thread has finished, but run_prompt has not finalized trace or returned yet.
+            observed["fut_done"] = fut.done()
+            race_prompt = await asgi_request(
+                self.app, "POST", "/api/harnesses/agent-1/prompt", json_body={"prompt": "Race"},
+            )
+            observed["race_status"] = race_prompt.status_code
+            mid_trace = (await asgi_request(self.app, "GET", "/api/harnesses/agent-1/trace")).json()
+            observed["mid_trace_status"] = mid_trace["status"]
+            return result
+
+        with patch.object(harnesses_module, "shield", side_effect=observing_shield):
+            first = await asgi_request(
+                self.app, "POST", "/api/harnesses/agent-1/prompt", json_body={"prompt": "First"},
+            )
+        self.assertEqual(first.status_code, 200)
+        self.assertTrue(observed["fut_done"])
+        self.assertEqual(observed["race_status"], 409)
+        self.assertEqual(observed["mid_trace_status"], "running")
+
+        # After run_prompt returns, trace is finalized and mutex is released.
+        final_trace = (await asgi_request(self.app, "GET", "/api/harnesses/agent-1/trace")).json()
+        self.assertEqual(final_trace["status"], "succeeded")
+        self.assertEqual(final_trace["http_status"], 200)
+
+        second = await asgi_request(
+            self.app, "POST", "/api/harnesses/agent-1/prompt", json_body={"prompt": "Second"},
+        )
+        self.assertEqual(second.status_code, 200)
+
+    async def test_non_finite_json_payload_returns_422_json(self):
+        await asgi_request(
+            self.app,
+            "PUT",
+            "/api/harnesses/agent-1",
+            json_body={"model": "demo", "graph": _sample_graph()},
+        )
+
+        for method, path, raw_body in (
+            ("POST", "/api/harnesses/agent-1/prompt", b'{"prompt": NaN}'),
+            ("POST", "/api/harnesses/agent-1/prompt", b'{"prompt": "hi", "extra": Infinity}'),
+            ("POST", "/api/harnesses/agent-1/prompt", b'{"prompt": -Infinity}'),
+            (
+                "PUT",
+                "/api/harnesses/agent-1",
+                b'{"model": "demo", "graph": {"nodes": [{"id": NaN, "name": "A"}], "edges": []}}',
+            ),
+        ):
+            with self.subTest(method=method, path=path, raw_body=raw_body):
+                res = await asgi_request(
+                    self.app,
+                    method,
+                    path,
+                    raw_body=raw_body,
+                    headers={"Content-Type": "application/json"},
+                )
+                self.assertEqual(res.status_code, 422)
+                self.assertTrue(res.headers.get("content-type", "").startswith("application/json"))
+                payload = res.json()
+                self.assertIn("detail", payload)
+                self.assertIsInstance(payload["detail"], list)
+                self.assertTrue(payload["detail"])
+
+    async def test_origin_header_rejects_duplicates_whitespace_control_chars_and_non_ascii_digits(self):
+        # Multiple Origin headers must always be rejected, even when the first or all look loopback.
+        for origin_list in (
+            [("Origin", "http://localhost:5173"), ("Origin", "http://evil.com")],
+            [("Origin", "http://evil.com"), ("Origin", "http://localhost:5173")],
+            [("Origin", "http://localhost:5173"), ("Origin", "http://localhost:5173")],
+        ):
+            with self.subTest(origin_list=origin_list):
+                res = await asgi_request(self.app, "GET", "/api/health", raw_headers=origin_list)
+                self.assertEqual(res.status_code, 403)
+                self.assertEqual(res.json(), {"detail": "Cross-origin requests are not allowed."})
+
+        # Whitespace and control characters must not be stripped/accepted.
+        for bad_origin in (
+            " http://localhost:5173",
+            "http://localhost:5173 ",
+            "\thttp://localhost:5173",
+            "http://localhost:5173\n",
+            "http://localhost:5173\r",
+            "http://127.0.0.1:0",
+            "http://127.0.0.1:65536",
+        ):
+            with self.subTest(bad_origin=bad_origin):
+                res = await asgi_request(self.app, "GET", "/api/health", headers={"Origin": bad_origin})
+                self.assertEqual(res.status_code, 403)
+                self.assertEqual(res.json(), {"detail": "Cross-origin requests are not allowed."})
+
+        # Non-ASCII digits in port must be rejected (re.ASCII).
+        for non_ascii_origin in (
+            "http://localhost:\uff15\uff11\uff17\uff13",
+            "http://localhost:\u0665\u0661\u0667\u0663",
+            "http://127.0.0.1:\u00b2",
+        ):
+            with self.subTest(non_ascii_origin=non_ascii_origin):
+                self.assertFalse(_is_loopback_origin(non_ascii_origin))
+
+    async def test_cancelled_request_releases_running_node_when_event_loop_closes(self):
+        await asgi_request(
+            self.app,
+            "PUT",
+            "/api/harnesses/agent-1",
+            json_body={"model": "demo", "graph": _sample_graph()},
+        )
+
+        # Scenario 1: Worker finishes right before the event loop closes without running done callbacks.
+        # Scenario 2: Event loop closes while worker is still running, and worker finishes afterward.
+        for close_before_worker_exit in (False, True):
+            with self.subTest(close_before_worker_exit=close_before_worker_exit):
+                entered = threading.Event()
+                release = threading.Event()
+                worker_exited = threading.Event()
+                loop_error: list[BaseException] = []
+
+                def blocking_complete(model, messages, tools, *, timeout):
+                    entered.set()
+                    release.wait(timeout=5)
+                    return Message("assistant", "Late.")
+
+                def tracked_complete(model, messages, tools, *, timeout):
+                    try:
+                        return blocking_complete(model, messages, tools, timeout=timeout)
+                    finally:
+                        worker_exited.set()
+
+                self.provider.complete.side_effect = tracked_complete
+
+                def run_cancelled_request_on_disposable_loop() -> None:
+                    disposable_loop = asyncio.new_event_loop()
+                    asyncio.set_event_loop(disposable_loop)
+                    try:
+                        async def cancel_in_flight() -> None:
+                            task = asyncio.create_task(
+                                asgi_request(
+                                    self.app,
+                                    "POST",
+                                    "/api/harnesses/agent-1/prompt",
+                                    json_body={"prompt": "Cancel me"},
+                                )
+                            )
+                            for _ in range(100):
+                                if entered.is_set():
+                                    break
+                                await asyncio.sleep(0.01)
+                            if not entered.is_set():
+                                raise AssertionError("Worker did not enter provider.complete")
+                            task.cancel()
+                            try:
+                                await task
+                            except asyncio.CancelledError:
+                                pass
+                            if not close_before_worker_exit:
+                                # Release worker and wait for it to finish, then return immediately
+                                # so disposable_loop.close() drops any queued done callbacks.
+                                release.set()
+                                worker_exited.wait(timeout=5)
+
+                        disposable_loop.run_until_complete(cancel_in_flight())
+                    except BaseException as exc:
+                        loop_error.append(exc)
+                    finally:
+                        disposable_loop.close()
+
+                thread = threading.Thread(target=run_cancelled_request_on_disposable_loop)
+                thread.start()
+                thread.join(timeout=5)
+                self.assertFalse(thread.is_alive())
+                self.assertEqual(loop_error, [])
+
+                if close_before_worker_exit:
+                    # While the worker is still blocked after loop1 closed, running_node stays held.
+                    busy = await asgi_request(
+                        self.app,
+                        "POST",
+                        "/api/harnesses/agent-1/prompt",
+                        json_body={"prompt": "Still busy"},
+                    )
+                    self.assertEqual(busy.status_code, 409)
+                    release.set()
+                    self.assertTrue(worker_exited.wait(timeout=5))
+
+                # Once the worker exits, running_node must be released without loop1 done callbacks.
+                self.provider.complete.side_effect = None
+                self.provider.complete.return_value = Message("assistant", "Recovered after loop close.")
+                recovered = None
+                for _ in range(100):
+                    res = await asgi_request(
+                        self.app,
+                        "POST",
+                        "/api/harnesses/agent-1/prompt",
+                        json_body={"prompt": "After loop close"},
+                    )
+                    if res.status_code == 200:
+                        recovered = res
+                        break
+                    await asyncio.sleep(0.01)
+                self.assertIsNotNone(recovered)
+                self.assertEqual(recovered.json(), {"reply": "Recovered after loop close."})
+
+    async def test_validation_error_handles_lone_surrogates_and_deeply_nested_json_without_raw_input(self):
+        await asgi_request(
+            self.app,
+            "PUT",
+            "/api/harnesses/agent-1",
+            json_body={"model": "demo", "graph": _sample_graph()},
+        )
+
+        nested_980 = b"[" * 980 + b"]" * 980
+        cases = (
+            ("lone_surrogate_value", b'{"prompt": "\\ud800"}'),
+            ("lone_surrogate_key", b'{"\\ud800": "x"}'),
+            ("deeply_nested_array", nested_980),
+            ("deeply_nested_prompt_value", b'{"prompt":' + nested_980 + b"}"),
+        )
+        for label, raw_body in cases:
+            with self.subTest(case=label):
+                res = await asgi_request(
+                    self.app,
+                    "POST",
+                    "/api/harnesses/agent-1/prompt",
+                    raw_body=raw_body,
+                    headers={"Content-Type": "application/json"},
+                )
+                self.assertEqual(res.status_code, 422)
+                self.assertTrue(res.headers.get("content-type", "").startswith("application/json"))
+                payload = res.json()
+                self.assertIn("detail", payload)
+                self.assertIsInstance(payload["detail"], list)
+                self.assertTrue(payload["detail"])
+                for entry in payload["detail"]:
+                    self.assertNotIn("input", entry)
+                    self.assertIsInstance(entry["msg"], str)
+                    self.assertIsInstance(entry["loc"], list)
+                    self.assertTrue(all(isinstance(item, (str, int)) and not isinstance(item, bool) for item in entry["loc"]))
+
+    async def test_duplicate_content_type_headers_rejected_with_415_json(self):
+        await asgi_request(
+            self.app,
+            "PUT",
+            "/api/harnesses/agent-1",
+            json_body={"model": "demo", "graph": _sample_graph()},
+        )
+
+        duplicate_header_cases = (
+            [("content-type", "application/json"), ("content-type", "text/plain")],
+            [("content-type", "text/plain"), ("content-type", "application/json")],
+            [("content-type", "application/json"), ("content-type", "application/json")],
+        )
+        for method, path, raw_body in (
+            ("POST", "/api/harnesses/agent-1/prompt", b'{"prompt": "Hello"}'),
+            ("PUT", "/api/harnesses/agent-1", json.dumps({"model": "demo", "graph": _sample_graph()}).encode("utf-8")),
+        ):
+            for header_list in duplicate_header_cases:
+                with self.subTest(method=method, header_list=header_list):
+                    res = await asgi_request(
+                        self.app,
+                        method,
+                        path,
+                        raw_body=raw_body,
+                        raw_headers=header_list,
+                    )
+                    self.assertEqual(res.status_code, 415)
+                    self.assertTrue(res.headers.get("content-type", "").startswith("application/json"))
+                    self.assertEqual(res.json(), {"detail": "Content-Type must be application/json."})
+
+    async def test_lone_surrogates_in_ollama_and_provider_replies_and_errors_serialize_cleanly(self):
+        class _FakeResponse:
+            def __init__(self, body: bytes):
+                self._body = body
+                self._read = False
+
+            def read(self, size: int = -1) -> bytes:
+                if self._read:
+                    return b""
+                self._read = True
+                return self._body if size < 0 else self._body[:size]
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        # End-to-end through OllamaProvider with lone surrogate in Ollama JSON reply.
+        default_app = create_app()
+        put_default = await asgi_request(
+            default_app,
+            "PUT",
+            "/api/harnesses/agent-1",
+            json_body={"model": "demo", "graph": _sample_graph()},
+        )
+        self.assertEqual(put_default.status_code, 200)
+
+        surrogate_body = b'{"message":{"role":"assistant","content":"hi \\ud800"}}'
+        with patch("harness.ollama_harness._OPENER.open", return_value=_FakeResponse(surrogate_body)):
+            ollama_res = await asgi_request(
+                default_app,
+                "POST",
+                "/api/harnesses/agent-1/prompt",
+                json_body={"prompt": "Hello"},
+            )
+        self.assertEqual(ollama_res.status_code, 200)
+        self.assertEqual(ollama_res.json(), {"reply": "hi ?"})
+        ollama_trace = await asgi_request(default_app, "GET", "/api/harnesses/agent-1/trace")
+        self.assertEqual(ollama_trace.status_code, 200)
+        self.assertEqual(ollama_trace.json()["status"], "succeeded")
+        self.assertEqual(ollama_trace.json()["http_status"], 200)
+
+        # Custom provider returning lone surrogate reply or raising ModelError/AgentTimeoutError with lone surrogate.
+        await asgi_request(
+            self.app,
+            "PUT",
+            "/api/harnesses/agent-1",
+            json_body={"model": "demo", "graph": _sample_graph()},
+        )
+        self.provider.complete.return_value = Message("assistant", "reply \ud800 end")
+        custom_ok = await asgi_request(
+            self.app,
+            "POST",
+            "/api/harnesses/agent-1/prompt",
+            json_body={"prompt": "Hello"},
+        )
+        self.assertEqual(custom_ok.status_code, 200)
+        self.assertEqual(custom_ok.json(), {"reply": "reply ? end"})
+
+        self.provider.complete.side_effect = ModelError("bad \ud800")
+        custom_502 = await asgi_request(
+            self.app,
+            "POST",
+            "/api/harnesses/agent-1/prompt",
+            json_body={"prompt": "Hello"},
+        )
+        self.assertEqual(custom_502.status_code, 502)
+        self.assertEqual(custom_502.json(), {"detail": "bad ?"})
+        trace_502 = await asgi_request(self.app, "GET", "/api/harnesses/agent-1/trace")
+        self.assertEqual(trace_502.status_code, 200)
+        self.assertEqual(trace_502.json()["status"], "failed")
+        self.assertEqual(trace_502.json()["http_status"], 502)
+        self.assertEqual(trace_502.json()["steps"][-1]["detail"], "bad ?")
+
+        self.provider.complete.side_effect = AgentTimeoutError("slow \ud800")
+        custom_504 = await asgi_request(
+            self.app,
+            "POST",
+            "/api/harnesses/agent-1/prompt",
+            json_body={"prompt": "Hello"},
+        )
+        self.assertEqual(custom_504.status_code, 504)
+        self.assertEqual(custom_504.json(), {"detail": "slow ?"})
+        trace_504 = await asgi_request(self.app, "GET", "/api/harnesses/agent-1/trace")
+        self.assertEqual(trace_504.status_code, 200)
+        self.assertEqual(trace_504.json()["steps"][-1]["detail"], "slow ?")
+
+        # /api/ollama/models errors and replies containing lone surrogates also serialize cleanly.
+        models_err_app = create_app(
+            provider=self.provider,
+            list_models_fn=Mock(side_effect=RuntimeError("models \ud800")),
+        )
+        models_502 = await asgi_request(models_err_app, "GET", "/api/ollama/models")
+        self.assertEqual(models_502.status_code, 502)
+        self.assertEqual(models_502.json(), {"detail": "models ?"})
+
+        models_timeout_app = create_app(
+            provider=self.provider,
+            list_models_fn=Mock(side_effect=OllamaTimeoutError("timeout \ud800")),
+        )
+        models_504 = await asgi_request(models_timeout_app, "GET", "/api/ollama/models")
+        self.assertEqual(models_504.status_code, 504)
+        self.assertEqual(models_504.json(), {"detail": "timeout ?"})
+
+    async def test_duplicate_host_headers_rejected_with_400_json(self):
+        await asgi_request(
+            self.app,
+            "PUT",
+            "/api/harnesses/agent-1",
+            json_body={"model": "demo", "graph": _sample_graph()},
+        )
+
+        duplicate_hosts = [
+            [("host", "127.0.0.1:8010"), ("host", "evil.com")],
+            [("host", "127.0.0.1:8010"), ("host", "127.0.0.1:8010")],
+        ]
+        routes = (
+            ("GET", "/api/health", None),
+            ("PUT", "/api/harnesses/agent-1", {"model": "demo", "graph": _sample_graph()}),
+            ("POST", "/api/harnesses/agent-1/prompt", {"prompt": "Hi"}),
+            ("DELETE", "/api/harnesses/agent-1", None),
+        )
+        for method, path, json_body in routes:
+            for host_headers in duplicate_hosts:
+                with self.subTest(method=method, path=path, host_headers=host_headers):
+                    res = await asgi_request(
+                        self.app,
+                        method,
+                        path,
+                        json_body=json_body,
+                        headers={"host": None},
+                        raw_headers=host_headers,
+                    )
+                    self.assertEqual(res.status_code, 400)
+                    self.assertTrue(res.headers.get("content-type", "").startswith("application/json"))
+                    self.assertEqual(res.json(), {"detail": "Invalid host header."})
+
+    async def test_extensions_endpoint_sanitizes_lone_surrogates_and_str_subclasses(self):
+        class _ThrowingEncodeStr(str):
+            def encode(self, *_args, **_kwargs):
+                raise AssertionError("custom encode must not be called")
+
+        surrogate_tool = Tool(
+            "surrogate_tool",
+            _ThrowingEncodeStr("Counts \ud800 tokens."),
+            {"type": "object"},
+            lambda a: a,
+        )
+        surrogate_skill = Skill(
+            "surrogate-skill",
+            "Concise \ud801 skill.",
+            "Be brief.",
+        )
+        app = create_app(
+            provider=self.provider,
+            tools=(surrogate_tool,),
+            skills=(surrogate_skill,),
+        )
+        res = await asgi_request(app, "GET", "/api/extensions")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(
+            res.json(),
+            {
+                "tools": [{"name": "surrogate_tool", "description": "Counts ? tokens."}],
+                "skills": [{"name": "surrogate-skill", "description": "Concise ? skill."}],
+            },
+        )
+
+    async def test_backend_sanitizers_bypass_str_and_bytes_subclass_overrides(self):
+        from backend import schemas as schemas_module
+        from backend.main import _sanitize_error_value
+        from backend.schemas import safe_error_detail, sanitize_utf8
+
+        self.assertFalse(hasattr(schemas_module, "is_valid_model_tag"))
+        self.assertFalse(hasattr(harnesses_module, "OllamaTimeoutError"))
+
+        class _FakeBytes:
+            def __init__(self, raw: str):
+                self._raw = raw
+
+            def decode(self, *_args, **_kwargs) -> str:
+                return self._raw
+
+        class _SurrogateKeepingStr(str):
+            def encode(self, *_args, **_kwargs):
+                return _FakeBytes(self)
+
+        class _ThrowingEncodeStr(str):
+            def encode(self, *_args, **_kwargs):
+                raise AssertionError("custom encode must not be called")
+
+        class _ThrowingDecodeBytes(bytes):
+            def decode(self, *_args, **_kwargs):
+                raise AssertionError("custom decode must not be called")
+
+        for fn in (sanitize_utf8, _sanitize_error_value):
+            for text, expected in (
+                (_SurrogateKeepingStr("a \ud800 b"), "a ? b"),
+                (_ThrowingEncodeStr("c \ud801 d"), "c ? d"),
+            ):
+                sanitized = fn(text)
+                self.assertIs(type(sanitized), str)
+                self.assertEqual(sanitized, expected)
+
+        for fn in (sanitize_utf8, _sanitize_error_value):
+            sanitized_bytes = fn(_ThrowingDecodeBytes(b"bad \xff bytes"))
+            self.assertIs(type(sanitized_bytes), str)
+            self.assertEqual(sanitized_bytes, "bad \ufffd bytes")
+
+        self.assertEqual(safe_error_detail(RuntimeError(""), "Fallback."), "Fallback.")
+        self.assertEqual(safe_error_detail(RuntimeError("err \ud800"), "Fallback."), "err ?")
+
+        # End-to-end check on /api/ollama/models with str subclass returning lone surrogate.
+        models_app = create_app(
+            provider=self.provider,
+            list_models_fn=lambda: [_ThrowingEncodeStr("model-\ud800")],
+        )
+        models_res = await asgi_request(models_app, "GET", "/api/ollama/models")
+        self.assertEqual(models_res.status_code, 200)
+        self.assertEqual(models_res.json(), {"models": ["model-?"]})
+
+    async def test_broken_str_in_provider_and_model_errors_returns_clean_json_and_failed_trace(self):
+        class _BadStrObj:
+            def __str__(self):
+                raise ValueError("secret __str__ failure")
+
+        await asgi_request(
+            self.app,
+            "PUT",
+            "/api/harnesses/agent-1",
+            json_body={"model": "demo", "graph": _sample_graph()},
+        )
+
+        # Provider raising ModelError(BadStrObj()) -> clean 502 JSON and trace marked failed (never stuck running).
+        self.provider.complete.side_effect = ModelError(_BadStrObj())
+        res_502 = await asgi_request(
+            self.app, "POST", "/api/harnesses/agent-1/prompt", json_body={"prompt": "Hi"},
+        )
+        self.assertEqual(res_502.status_code, 502)
+        self.assertTrue(res_502.headers.get("content-type", "").startswith("application/json"))
+        self.assertEqual(res_502.json(), {"detail": "The agent run failed."})
+        trace_502 = (await asgi_request(self.app, "GET", "/api/harnesses/agent-1/trace")).json()
+        self.assertEqual(trace_502["status"], "failed")
+        self.assertEqual(trace_502["http_status"], 502)
+        self.assertEqual(trace_502["steps"][-1]["detail"], "The agent run failed.")
+
+        # Provider raising AgentTimeoutError(BadStrObj()) -> clean 504 JSON and trace marked failed.
+        self.provider.complete.side_effect = AgentTimeoutError(_BadStrObj())
+        res_504 = await asgi_request(
+            self.app, "POST", "/api/harnesses/agent-1/prompt", json_body={"prompt": "Hi"},
+        )
+        self.assertEqual(res_504.status_code, 504)
+        self.assertEqual(res_504.json(), {"detail": "The agent run exceeded its time limit."})
+        trace_504 = (await asgi_request(self.app, "GET", "/api/harnesses/agent-1/trace")).json()
+        self.assertEqual(trace_504["status"], "failed")
+        self.assertEqual(trace_504["http_status"], 504)
+
+        # Subsequent prompt succeeds (mutex released cleanly).
+        self.provider.complete.side_effect = None
+        self.provider.complete.return_value = Message("assistant", "Recovered.")
+        res_ok = await asgi_request(
+            self.app, "POST", "/api/harnesses/agent-1/prompt", json_body={"prompt": "Retry"},
+        )
+        self.assertEqual(res_ok.status_code, 200)
+        self.assertEqual(res_ok.json(), {"reply": "Recovered."})
+
+        # /api/ollama/models also returns clean 504 / 502 fallback JSON on broken __str__.
+        models_504_app = create_app(
+            provider=self.provider,
+            list_models_fn=Mock(side_effect=OllamaTimeoutError(_BadStrObj())),
+        )
+        models_504 = await asgi_request(models_504_app, "GET", "/api/ollama/models")
+        self.assertEqual(models_504.status_code, 504)
+        self.assertEqual(
+            models_504.json(),
+            {"detail": "Ollama did not respond within the request time limit."},
+        )
+
+        models_502_app = create_app(
+            provider=self.provider,
+            list_models_fn=Mock(side_effect=RuntimeError(_BadStrObj())),
+        )
+        models_502 = await asgi_request(models_502_app, "GET", "/api/ollama/models")
+        self.assertEqual(models_502.status_code, 502)
+        self.assertEqual(models_502.json(), {"detail": "Failed to list Ollama models."})
+
+

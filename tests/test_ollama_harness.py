@@ -170,3 +170,138 @@ class OllamaHarnessTests(TestCase):
         self.assertEqual(code, 0)
         mock_chat.assert_called_once_with("llama3.2", "hello world")
         mock_print.assert_called_once_with("ok")
+
+    def test_chat_message_validates_timeout_before_opening_request(self):
+        with patch.object(ollama_harness._OPENER, "open") as mock_open:
+            for bad_timeout in (float("nan"), float("inf"), float("-inf"), True, False, "5", None):
+                with self.subTest(bad_timeout=bad_timeout):
+                    with self.assertRaisesRegex(ValueError, "finite number"):
+                        ollama_harness.chat_message("llama3.2", [], timeout=bad_timeout)  # type: ignore[arg-type]
+
+            for non_positive in (0, -1, -0.05):
+                with self.subTest(non_positive=non_positive):
+                    with self.assertRaises(ollama_harness.OllamaTimeoutError):
+                        ollama_harness.chat_message("llama3.2", [], timeout=non_positive)
+
+            for huge_timeout in (ollama_harness.MAX_TIMEOUT_SECONDS + 1, 1e10, 1e308):
+                with self.subTest(huge_timeout=huge_timeout):
+                    with self.assertRaisesRegex(ValueError, r"^timeout must be a finite number <= 86400\.$"):
+                        ollama_harness.chat_message("llama3.2", [], timeout=huge_timeout)
+
+            mock_open.assert_not_called()
+
+        body = json.dumps({"message": {"role": "assistant", "content": "ok"}}).encode("utf-8")
+        with patch.object(ollama_harness._OPENER, "open", return_value=_FakeResponse(body)) as mock_open:
+            msg = ollama_harness.chat_message("llama3.2", [], timeout=ollama_harness.MAX_TIMEOUT_SECONDS)
+        self.assertEqual(msg["content"], "ok")
+        self.assertEqual(mock_open.call_args.kwargs["timeout"], ollama_harness.MAX_TIMEOUT_SECONDS)
+
+    def test_read_json_rejects_non_rfc_constants_and_deep_nesting(self):
+        deeply_nested = (b"[" * 50_000) + (b"]" * 50_000)
+        bad_payloads = (
+            b'{"models": [NaN]}',
+            b'{"models": [Infinity]}',
+            b'{"models": [-Infinity]}',
+            deeply_nested,
+        )
+        for body in bad_payloads:
+            with self.subTest(endpoint="list_models", body=body[:32]):
+                with patch.object(ollama_harness._OPENER, "open", return_value=_FakeResponse(body)):
+                    with self.assertRaisesRegex(RuntimeError, r"^Ollama returned an unreadable model list\.$"):
+                        ollama_harness.list_models()
+
+        bad_chat_payloads = (
+            b'{"message": {"role": "assistant", "content": NaN}}',
+            b'{"message": {"role": "assistant", "content": Infinity}}',
+            b'{"message": {"role": "assistant", "content": -Infinity}}',
+            deeply_nested,
+        )
+        for body in bad_chat_payloads:
+            with self.subTest(endpoint="chat_message", body=body[:32]):
+                with patch.object(ollama_harness._OPENER, "open", return_value=_FakeResponse(body)):
+                    with self.assertRaisesRegex(RuntimeError, r"^Ollama returned invalid JSON\.$"):
+                        ollama_harness.chat_message("llama3.2", [])
+
+    def test_chat_message_huge_integer_timeouts_do_not_overflow(self):
+        with patch.object(ollama_harness._OPENER, "open") as mock_open:
+            with self.assertRaisesRegex(ValueError, r"^timeout must be a finite number <= 86400\.$"):
+                ollama_harness.chat_message("llama3.2", [], timeout=10**400)
+            with self.assertRaises(ollama_harness.OllamaTimeoutError):
+                ollama_harness.chat_message("llama3.2", [], timeout=-(10**400))
+            mock_open.assert_not_called()
+
+    def test_lone_surrogates_sanitized_in_read_json_chat_and_cli_main(self):
+        nested_body = (
+            b'{"message":{"role":"assistant","content":"hi \\ud800",'
+            b'"tool_calls":[{"id":"c-\\ud800","function":{"name":"tool","arguments":{"\\ud801":"val \\ud802","items":["a \\ud803"]}}}]}}'
+        )
+        with patch.object(ollama_harness._OPENER, "open", return_value=_FakeResponse(nested_body)):
+            message = ollama_harness.chat_message("llama3.2", [{"role": "user", "content": "hi"}])
+        self.assertEqual(message["content"], "hi ?")
+        self.assertEqual(message["tool_calls"][0]["id"], "c-?")
+        self.assertEqual(
+            message["tool_calls"][0]["function"]["arguments"],
+            {"?": "val ?", "items": ["a ?"]},
+        )
+
+        # CLI main() prints sanitized UTF-8 to a strict UTF-8 stdout without UnicodeEncodeError.
+        stdout_buf = io.BytesIO()
+        strict_stdout = io.TextIOWrapper(stdout_buf, encoding="utf-8", errors="strict")
+        reply_body = b'{"message":{"role":"assistant","content":"hi \\ud800"}}'
+        with patch("sys.argv", ["ollama_harness.py", "--model", "llama3.2", "hello"]), \
+             patch("sys.stdout", strict_stdout), \
+             patch.object(ollama_harness._OPENER, "open", return_value=_FakeResponse(reply_body)):
+            code = ollama_harness.main()
+            strict_stdout.flush()
+        self.assertEqual(code, 0)
+        self.assertEqual(stdout_buf.getvalue().decode("utf-8"), "hi ?\n")
+
+    def test_chat_message_rejects_int_and_float_timeout_subclasses(self):
+        class _BadIntTimeout(int):
+            def __float__(self):
+                return float("nan")
+
+        class _BadFloatTimeout(float):
+            def __gt__(self, _other):
+                return False
+
+            def __le__(self, _other):
+                return False
+
+        class _BadCompareInt(int):
+            def __gt__(self, _other):
+                raise ZeroDivisionError("compare boom")
+
+            def __le__(self, _other):
+                raise ZeroDivisionError("compare boom")
+
+        with patch.object(ollama_harness._OPENER, "open") as mock_open:
+            for bad_timeout in (_BadIntTimeout(5), _BadFloatTimeout(5.0), _BadCompareInt(5)):
+                with self.subTest(timeout_type=type(bad_timeout).__name__):
+                    with self.assertRaisesRegex(ValueError, "finite number"):
+                        ollama_harness.chat_message("llama3.2", [], timeout=bad_timeout)
+            mock_open.assert_not_called()
+
+    def test_sanitize_utf8_uses_base_str_encode(self):
+        class _FakeBytes:
+            def __init__(self, raw: str):
+                self._raw = raw
+
+            def decode(self, *_args, **_kwargs) -> str:
+                return self._raw
+
+        class _SurrogateKeepingStr(str):
+            def encode(self, *_args, **_kwargs):
+                return _FakeBytes(self)
+
+        class _ThrowingEncodeStr(str):
+            def encode(self, *_args, **_kwargs):
+                raise AssertionError("custom encode must not be called")
+
+        res1 = ollama_harness._sanitize_utf8(_SurrogateKeepingStr("hi \ud800"))
+        self.assertIs(type(res1), str)
+        self.assertEqual(res1, "hi ?")
+
+        res2 = ollama_harness._sanitize_utf8(_ThrowingEncodeStr("bye \ud801"))
+        self.assertIs(type(res2), str)
+        self.assertEqual(res2, "bye ?")

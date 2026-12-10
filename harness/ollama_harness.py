@@ -3,6 +3,7 @@
 import argparse
 import http.client
 import json
+import math
 import re
 import sys
 from typing import Any
@@ -13,6 +14,7 @@ OLLAMA_URL = "http://127.0.0.1:11434"
 CHAT_URL = f"{OLLAMA_URL}/api/chat"
 MAX_TAGS_BYTES = 1_048_576
 MAX_CHAT_BYTES = 2_097_152
+MAX_TIMEOUT_SECONDS = 86_400
 MODEL_TAG_PATTERN = r"^[a-zA-Z0-9][a-zA-Z0-9_.:/-]{0,199}$"
 _MODEL_TAG_RE = re.compile(MODEL_TAG_PATTERN)
 
@@ -31,11 +33,58 @@ class _NoRedirectHandler(HTTPRedirectHandler):
 _OPENER = build_opener(ProxyHandler({}), _NoRedirectHandler())
 
 
+def _reject_json_constant(_constant: str) -> Any:
+    raise ValueError("Invalid JSON constant.")
+
+
+def _sanitize_utf8(text: str) -> str:
+    return str.encode(text, "utf-8", errors="replace").decode("utf-8")
+
+
+def _sanitize_json_strings(value: Any) -> Any:
+    if isinstance(value, str):
+        return _sanitize_utf8(value)
+    if not isinstance(value, (dict, list)):
+        return value
+
+    stack: list[Any] = [value]
+    while stack:
+        current = stack.pop()
+        if isinstance(current, list):
+            for index, item in enumerate(current):
+                if isinstance(item, str):
+                    current[index] = _sanitize_utf8(item)
+                elif isinstance(item, (dict, list)):
+                    stack.append(item)
+        elif isinstance(current, dict):
+            rebuilt: list[tuple[Any, Any]] | None = None
+            for index, (key, item) in enumerate(current.items()):
+                new_key = _sanitize_utf8(key) if isinstance(key, str) else key
+                if isinstance(item, str):
+                    new_item = _sanitize_utf8(item)
+                else:
+                    new_item = item
+                    if isinstance(item, (dict, list)):
+                        stack.append(item)
+                if rebuilt is not None:
+                    rebuilt.append((new_key, new_item))
+                elif new_key != key:
+                    rebuilt = list(current.items())[:index]
+                    rebuilt.append((new_key, new_item))
+                elif new_item is not item:
+                    current[key] = new_item
+            if rebuilt is not None:
+                current.clear()
+                current.update(rebuilt)
+    return value
+
+
 def _read_json(response: Any, max_bytes: int) -> Any:
     raw = response.read(max_bytes + 1)
     if len(raw) > max_bytes:
         raise RuntimeError("Ollama response exceeded size limit.")
-    return json.loads(raw.decode("utf-8"))
+    parsed = json.loads(raw.decode("utf-8"), parse_constant=_reject_json_constant)
+    return _sanitize_json_strings(parsed)
 
 
 def list_models() -> list[str]:
@@ -56,7 +105,7 @@ def list_models() -> list[str]:
         raise RuntimeError("Could not list models. Check that local Ollama is running.") from exc
     except (http.client.HTTPException, OSError) as exc:
         raise RuntimeError("Could not list models. Check that local Ollama is running.") from exc
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError, ValueError) as exc:
         raise RuntimeError("Ollama returned an unreadable model list.") from exc
 
     models = result.get("models") if isinstance(result, dict) else None
@@ -97,6 +146,16 @@ def chat_message(
     timeout: float = 120,
 ) -> dict[str, Any]:
     """Make a non-streaming Ollama request, optionally advertising tools."""
+    if type(timeout) not in (int, float):
+        raise ValueError("timeout must be a finite number.")
+    if type(timeout) is float and not math.isfinite(timeout):
+        raise ValueError("timeout must be a finite number.")
+    if timeout > MAX_TIMEOUT_SECONDS:
+        raise ValueError(f"timeout must be a finite number <= {MAX_TIMEOUT_SECONDS}.")
+    if timeout <= 0:
+        raise OllamaTimeoutError("Ollama did not respond within the request time limit.")
+    timeout_seconds = float(timeout)
+
     payload: dict[str, Any] = {"model": model, "messages": messages, "stream": False}
     if tools:
         payload["tools"] = tools
@@ -108,7 +167,7 @@ def chat_message(
     )
 
     try:
-        with _OPENER.open(request, timeout=timeout) as response:
+        with _OPENER.open(request, timeout=timeout_seconds) as response:
             result = _read_json(response, MAX_CHAT_BYTES)
     except HTTPError as exc:
         try:
@@ -125,7 +184,7 @@ def chat_message(
         raise RuntimeError("Could not connect to local Ollama. Check that it is running.") from exc
     except (http.client.HTTPException, OSError) as exc:
         raise RuntimeError("Could not connect to local Ollama. Check that it is running.") from exc
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError, ValueError) as exc:
         raise RuntimeError("Ollama returned invalid JSON.") from exc
 
     message = result.get("message") if isinstance(result, dict) else None
@@ -145,9 +204,9 @@ def main() -> int:
         parser.error("model and prompt must contain text")
 
     try:
-        print(chat(model, prompt))
+        print(_sanitize_utf8(chat(model, prompt)))
     except RuntimeError as exc:
-        print(f"Error: {exc}", file=sys.stderr)
+        print(f"Error: {_sanitize_utf8(str(exc))}", file=sys.stderr)
         return 1
     return 0
 
