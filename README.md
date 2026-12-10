@@ -104,4 +104,4 @@ The backend also supports opt-in tools and skills through the agent runtime. Lis
 ## References
 
 - [React Flow source](https://github.com/xyflow/xyflow) and [custom nodes example](https://reactflow.dev/examples/nodes/custom-node)
-- [Find Skills](https://github.com/vercel-labs/skills) (`find-skills`) and [Design Taste Frontend](https://github.com/Leonxlnx/taste-skill) (`design-taste-frontend`)
+- [Find Skills](https://github.com/vercel-labs/skills) (`find-skills`), [Code Review](https://github.com/mattpocock/skills) (`code-review`), and [Design Taste Frontend](https://github.com/Leonxlnx/taste-skill) (`design-taste-frontend`)
