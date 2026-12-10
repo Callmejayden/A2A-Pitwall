@@ -1,9 +1,10 @@
 import { useStore } from 'zustand'
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
+import { Suspense, useEffect, useMemo, useState } from 'react'
 import type { NodeProps } from '@xyflow/react'
 import { Activity, Cpu, Flag, Gauge, Play } from 'lucide-react'
 import { useSetup } from '../agent-setup/configuration'
 import { ErrorBoundary } from '../ui/ErrorBoundary'
+import { lazyRetry } from '../ui/lazyRetry'
 import { Topbar } from '../ui/Topbar'
 import { useAgentNavigation } from '../ui/useAgentNavigation'
 import { AgentCard, type AgentIcons } from '../workspace/AgentCard'
@@ -14,7 +15,7 @@ import { agentTemplates, pitwall } from './fixtures'
 import { ActivityPanel } from './ActivityPanel'
 import { simulation } from './simulation'
 
-const WorkspaceAgentSetup = lazy(() => import('../agent-setup/WorkspaceAgentSetup'))
+const WorkspaceAgentSetup = lazyRetry(() => import('../agent-setup/WorkspaceAgentSetup'))
 
 const pitwallIcons: AgentIcons = {
   engineer: Cpu,
@@ -31,7 +32,7 @@ const useWorkspace = createWorkspace(workspaceKey, {
 })
 
 function PitwallAgentNode(props: NodeProps<AgentNode>) {
-  const status = useStore(simulation, (state) => state.agents[props.id])
+  const status = useStore(simulation, (state) => (Object.hasOwn(state.agents, props.id) ? state.agents[props.id] : undefined))
   return <AgentCard {...props} icons={pitwallIcons} status={status ?? 'idle'} />
 }
 
@@ -46,16 +47,19 @@ export function PitwallApp() {
   const [activityOpen, setActivityOpen] = useState(true)
   const start = nodes.find((node) => node.selected) ?? nodes.find((node) => node.data.kind === 'engineer') ?? nodes[0]
   const startName = start ? start.data.name.trim() || 'Untitled agent' : ''
-  const displayEdges = useMemo(() => edges.map((edge) => links[edge.id]
-    ? { ...edge, animated: links[edge.id] === 'running', className: `link-${links[edge.id]}` }
-    : edge), [edges, links])
+  const displayEdges = useMemo(() => edges.map((edge) => {
+    const status = Object.hasOwn(links, edge.id) ? links[edge.id] : undefined
+    return status
+      ? { ...edge, animated: status === 'running', className: `link-${status}` }
+      : edge
+  }), [edges, links])
 
   const setupNode = nodes.find((node) => node.id === agentId)
 
   useEffect(() => () => simulation.getState().cancel(), [])
 
   useEffect(() => {
-    if (agentId && !setupNode) clearAgent()
+    if (agentId !== null && !setupNode) clearAgent()
   }, [agentId, setupNode, clearAgent])
 
   useEffect(() => {
@@ -64,7 +68,11 @@ export function PitwallApp() {
 
   if (setupNode) {
     return (
-      <ErrorBoundary key={setupNode.id} onReset={closeAgent}>
+      <ErrorBoundary
+        key={setupNode.id}
+        onReset={() => { WorkspaceAgentSetup.reset(); closeAgent() }}
+        onUnmountWithError={WorkspaceAgentSetup.reset}
+      >
         <Suspense fallback={<p role="status">Opening agent setup…</p>}>
           <WorkspaceAgentSetup workspaceKey={workspaceKey} useWorkspace={useWorkspace}
             node={setupNode} close={closeAgent} />

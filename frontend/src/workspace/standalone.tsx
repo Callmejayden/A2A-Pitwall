@@ -1,9 +1,10 @@
 import { ReactFlowProvider } from '@xyflow/react'
-import { lazy, Suspense, useEffect } from 'react'
+import { Suspense, useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Boxes } from 'lucide-react'
 import { useSetup } from '../agent-setup/configuration'
 import { ErrorBoundary } from '../ui/ErrorBoundary'
+import { lazyRetry } from '../ui/lazyRetry'
 import { Topbar } from '../ui/Topbar'
 import { useAgentNavigation } from '../ui/useAgentNavigation'
 import { Editor } from './Editor'
@@ -12,7 +13,7 @@ import '@xyflow/react/dist/style.css'
 import '../style.css'
 import './workspace.css'
 
-const WorkspaceAgentSetup = lazy(() => import('../agent-setup/WorkspaceAgentSetup'))
+const WorkspaceAgentSetup = lazyRetry(() => import('../agent-setup/WorkspaceAgentSetup'))
 
 const workspaceKey = 'nodal-editor-v1'
 const useWorkspace = createWorkspace(workspaceKey, undefined, {
@@ -24,12 +25,16 @@ function StandaloneEditor() {
   const setupNode = useWorkspace((state) => state.nodes.find((node) => node.id === agentId))
 
   useEffect(() => {
-    if (agentId && !setupNode) clearAgent()
+    if (agentId !== null && !setupNode) clearAgent()
   }, [agentId, setupNode, clearAgent])
 
   if (setupNode) {
     return (
-      <ErrorBoundary key={setupNode.id} onReset={closeAgent}>
+      <ErrorBoundary
+        key={setupNode.id}
+        onReset={() => { WorkspaceAgentSetup.reset(); closeAgent() }}
+        onUnmountWithError={WorkspaceAgentSetup.reset}
+      >
         <Suspense fallback={<p role="status">Opening agent setup…</p>}>
           <WorkspaceAgentSetup workspaceKey={workspaceKey} useWorkspace={useWorkspace}
             node={setupNode} close={closeAgent} />

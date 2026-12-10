@@ -115,7 +115,7 @@
 @media (prefers-reduced-motion: reduce) {
   .react-flow__edge.animated path { animation: none; }
 }
-@media (max-width: 1080px) {
+@media (min-width: 761px) and (max-width: 1080px) {
   :is(.network-layout, .network-layout.editor-only) { grid-template-columns: 176px minmax(0, 1fr) 250px; }
   .template { gap: 6px; }
 }

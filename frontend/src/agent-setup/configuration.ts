@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
-import { safeLocalStorage } from '../ui/storage'
+import { isRecord, safeLocalStorage, UNSAFE_KEYS } from '../ui/storage'
 
 export type McpServer = { id: string; kind: 'mcp'; name: string; endpoint: string }
 export type Tool = { id: string; kind: 'tool'; name: string; description: string; serverId: string }
@@ -32,10 +32,6 @@ export const initialDraft: AgentSetupDraft = {
 
 const RESERVED_IDS = new Set(['agent', 'model', 'instructions'])
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
 function sanitizePosition(value: unknown): Position | null {
   if (!isRecord(value)) return null
   if (typeof value.x !== 'number' || !Number.isFinite(value.x)) return null
@@ -48,7 +44,14 @@ function sanitizeResources(value: unknown): Resource[] {
   const seen = new Set<string>()
   const parsed: Resource[] = []
   for (const item of value) {
-    if (!isRecord(item) || typeof item.id !== 'string' || !item.id || RESERVED_IDS.has(item.id) || seen.has(item.id)) {
+    if (
+      !isRecord(item)
+      || typeof item.id !== 'string'
+      || !item.id.trim()
+      || RESERVED_IDS.has(item.id)
+      || UNSAFE_KEYS.has(item.id)
+      || seen.has(item.id)
+    ) {
       continue
     }
     if (item.kind === 'mcp') {
@@ -92,6 +95,7 @@ function sanitizeDraft(value: unknown): AgentSetupDraft {
   }
   if (isRecord(value.positions)) {
     for (const [id, rawPos] of Object.entries(value.positions)) {
+      if (UNSAFE_KEYS.has(id)) continue
       const pos = sanitizePosition(rawPos)
       if (pos) positions[id] = pos
     }
@@ -117,10 +121,10 @@ type SetupStore = {
 export const useSetup = create<SetupStore>()(persist((set) => ({
   drafts: {},
   update: (key, change) => set(({ drafts }) => ({
-    drafts: { ...drafts, [key]: change(drafts[key] ?? initialDraft) },
+    drafts: { ...drafts, [key]: change(Object.hasOwn(drafts, key) ? drafts[key] : initialDraft) },
   })),
   remove: (key) => set(({ drafts }) => {
-    if (!(key in drafts)) return { drafts }
+    if (!Object.hasOwn(drafts, key)) return { drafts }
     const next = { ...drafts }
     delete next[key]
     return { drafts: next }
@@ -133,6 +137,7 @@ export const useSetup = create<SetupStore>()(persist((set) => ({
     if (!isRecord(persisted) || !isRecord(persisted.drafts)) return current
     const drafts: Record<string, AgentSetupDraft> = {}
     for (const [key, rawDraft] of Object.entries(persisted.drafts)) {
+      if (UNSAFE_KEYS.has(key)) continue
       drafts[key] = sanitizeDraft(rawDraft)
     }
     return { ...current, drafts }

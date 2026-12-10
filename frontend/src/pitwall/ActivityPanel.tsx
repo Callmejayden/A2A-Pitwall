@@ -26,7 +26,7 @@ export function ActivityPanel({ open, toggle }: { open: boolean; toggle: () => v
           <span>{running ? 'Simulation running' : summary ? 'Simulation complete' : 'Driver request'}</span>
           <strong>{summary?.takeaway || phase || demoQuestion}</strong>
           {summary?.evidence && <p>{summary.evidence}</p>}
-          <small>{summary ? `${summary.agent} · ${summary.received} of ${summary.delegated} replies received` : 'Sample telemetry and fuel data'}</small>
+          <small>{summary ? `${summary.agent} · ${summary.received} of ${summary.delegated} ${summary.delegated === 1 ? 'reply' : 'replies'} received` : 'Sample telemetry and fuel data'}</small>
         </div>
         <div ref={log} className="activity-content" role="log" aria-label="Simulation events">
           {events.length === 0 ? (

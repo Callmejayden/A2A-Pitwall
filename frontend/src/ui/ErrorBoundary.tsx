@@ -3,6 +3,7 @@ import { Component, type ErrorInfo, type ReactNode } from 'react'
 type ErrorBoundaryProps = {
   children: ReactNode
   onReset?: () => void
+  onUnmountWithError?: () => void
   resetLabel?: string
   title?: string
 }
@@ -22,9 +23,15 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     console.error('View failed to render:', error, info.componentStack)
   }
 
+  componentWillUnmount() {
+    if (this.state.hasError) {
+      this.props.onUnmountWithError?.()
+    }
+  }
+
   handleReset = () => {
-    this.setState({ hasError: false })
     this.props.onReset?.()
+    this.setState({ hasError: false })
   }
 
   render() {

@@ -7,7 +7,7 @@ export type AgentIcons = Record<string, LucideIcon>
 export type AgentStatus = 'idle' | 'running' | 'complete'
 
 export function agentIcon(kind: string, icons?: AgentIcons): LucideIcon {
-  return icons?.[kind] ?? Bot
+  return icons && Object.hasOwn(icons, kind) ? icons[kind] : Bot
 }
 
 export const AgentCard = memo(function AgentCard({

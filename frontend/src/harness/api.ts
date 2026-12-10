@@ -1,5 +1,5 @@
 const BRIDGE_UNAVAILABLE = 'The local harness bridge is unavailable.'
-const BRIDGE_UNAVAILABLE_STATUSES = new Set([502, 503, 504])
+const BRIDGE_UNAVAILABLE_STATUSES = new Set([404, 502, 503, 504])
 
 export function extractErrorDetail(data: unknown): string | null {
   if (!data || typeof data !== 'object' || !('detail' in data)) return null

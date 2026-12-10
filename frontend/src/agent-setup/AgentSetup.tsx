@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   Background, Controls, Handle, MarkerType, Position, ReactFlow, ReactFlowProvider,
   type Connection, type Edge, type Node, type NodeProps,
@@ -12,13 +12,6 @@ import './agent-setup.css'
 
 const icons = { agent: Bot, model: Cpu, instructions: FileText, mcp: Plug, tool: Wrench }
 type SetupCard = Node<{ title: string; subtitle: string; kind: keyof typeof icons }, 'setup'>
-
-export type ModelPanelProps = {
-  nodeId: string
-  readGraph: () => HarnessGraph
-  instructions: string
-  modelDraft: { value: string; onChange: (model: string) => void }
-}
 
 function SetupNode({ data, selected }: NodeProps<SetupCard>) {
   const Icon = icons[data.kind]
@@ -39,14 +32,14 @@ function SetupNode({ data, selected }: NodeProps<SetupCard>) {
 const nodeTypes = { setup: SetupNode }
 const edgeDefaults = { type: 'smoothstep', selectable: false, markerEnd: { type: MarkerType.ArrowClosed, color: '#82786e' } }
 
-export function AgentSetup({ agent, draftKey, readGraph, close, renderModelPanel }: {
+export function AgentSetup({ agent, draftKey, readGraph, close }: {
   agent: { id: string; name: string; role: string; description: string }
   draftKey: string
   readGraph: () => HarnessGraph
   close: () => void
-  renderModelPanel?: (props: ModelPanelProps) => ReactNode
 }) {
   const [selected, setSelected] = useState('agent')
+  const [modelPanelActivated, setModelPanelActivated] = useState(false)
   const [dragPositions, setDragPositions] = useState<Record<string, NodePosition>>({})
   const dragPositionsRef = useRef<Record<string, NodePosition>>({})
   const backButton = useRef<HTMLButtonElement>(null)
@@ -57,8 +50,10 @@ export function AgentSetup({ agent, draftKey, readGraph, close, renderModelPanel
   useEffect(() => {
     dragPositionsRef.current = {}
     setDragPositions({})
+    setSelected('agent')
+    setModelPanelActivated(false)
   }, [draftKey])
-  const draft = useSetup((state) => state.drafts[draftKey] ?? initialDraft)
+  const draft = useSetup((state) => (Object.hasOwn(state.drafts, draftKey) ? state.drafts[draftKey] : initialDraft))
   const update = useSetup((state) => state.update)
   const { configuration, positions } = draft
   const { model, instructions, resources } = configuration
@@ -66,12 +61,17 @@ export function AgentSetup({ agent, draftKey, readGraph, close, renderModelPanel
   const servers = resources.filter((resource) => resource.kind === 'mcp')
   const activeResource = resources.find(({ id }) => id === selected)
 
+  function selectNode(id: string) {
+    setSelected(id)
+    if (id === 'model') setModelPanelActivated(true)
+  }
+
   function focusInspector() {
     inspector.current?.focus({ preventScroll: true })
   }
 
   function inspectResource(id: string) {
-    setSelected(id)
+    selectNode(id)
     if (window.matchMedia('(max-width: 760px)').matches) {
       focusInspector()
       inspector.current?.scrollIntoView({ block: 'start' })
@@ -101,7 +101,7 @@ export function AgentSetup({ agent, draftKey, readGraph, close, renderModelPanel
       : { id, kind, name: 'Tool', description: '', serverId: '' }
     update(draftKey, (current) => {
       const lastRow = Math.max(136, ...current.configuration.resources.filter((item) => item.kind === kind)
-        .map((item) => current.positions[item.id]?.y ?? 136))
+        .map((item) => (Object.hasOwn(current.positions, item.id) ? current.positions[item.id].y : 136)))
       const position = { x: kind === 'tool' ? 515 : 258, y: lastRow + 92 }
       return {
         configuration: { ...current.configuration, resources: [...current.configuration.resources, resource] },
@@ -112,7 +112,7 @@ export function AgentSetup({ agent, draftKey, readGraph, close, renderModelPanel
   }
 
   function remove(id: string) {
-    if (id in dragPositionsRef.current) {
+    if (Object.hasOwn(dragPositionsRef.current, id)) {
       const nextDrag = { ...dragPositionsRef.current }
       delete nextDrag[id]
       dragPositionsRef.current = nextDrag
@@ -130,7 +130,7 @@ export function AgentSetup({ agent, draftKey, readGraph, close, renderModelPanel
         },
       }
     })
-    setSelected('agent')
+    selectNode('agent')
     focusInspector()
   }
 
@@ -146,7 +146,15 @@ export function AgentSetup({ agent, draftKey, readGraph, close, renderModelPanel
     ...resources.map(({ id, kind, name }) => ({ id, data: { kind, title: name.trim() || (kind === 'mcp' ? 'MCP server' : 'Tool'), subtitle: 'Planned' } })),
   ]
   const nodes: SetupCard[] = cards.map(({ id, data }) => ({
-    id, type: 'setup', data, position: dragPositions[id] ?? positions[id] ?? { x: 0, y: 0 }, selected: selected === id,
+    id,
+    type: 'setup',
+    data,
+    position: Object.hasOwn(dragPositions, id)
+      ? dragPositions[id]
+      : Object.hasOwn(positions, id)
+        ? positions[id]
+        : { x: 0, y: 0 },
+    selected: selected === id,
     ariaLabel: data.title,
   }))
   const edges: Edge[] = cards.slice(1).map(({ id }) => {
@@ -156,13 +164,6 @@ export function AgentSetup({ agent, draftKey, readGraph, close, renderModelPanel
       : 'agent'
     return { id: `link-${id}`, source, target: id, className: resource ? 'setup-planned' : undefined }
   })
-
-  const modelPanelProps: ModelPanelProps = {
-    nodeId: agent.id,
-    readGraph,
-    instructions,
-    modelDraft: { value: model, onChange: (value) => editConfiguration({ model: value }) },
-  }
 
   return (
     <div className="app">
@@ -203,13 +204,13 @@ export function AgentSetup({ agent, draftKey, readGraph, close, renderModelPanel
             <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} defaultEdgeOptions={edgeDefaults}
               nodesFocusable colorMode="dark" fitView fitViewOptions={{ padding: 0.22, maxZoom: 1.2 }}
               minZoom={0.2} maxZoom={2} deleteKeyCode={null} multiSelectionKeyCode={null}
-              onPaneClick={() => setSelected('agent')}
+              onPaneClick={() => selectNode('agent')}
               onNodesChange={(changes) => {
                 const nextDrag = { ...dragPositionsRef.current }
                 let dragChanged = false
                 const committed: [string, NodePosition][] = []
                 for (const change of changes) {
-                  if (change.type === 'select' && change.selected) setSelected(change.id)
+                  if (change.type === 'select' && change.selected) selectNode(change.id)
                   if (change.type !== 'position') continue
                   if (change.dragging) {
                     if (change.position) {
@@ -217,9 +218,9 @@ export function AgentSetup({ agent, draftKey, readGraph, close, renderModelPanel
                       dragChanged = true
                     }
                   } else {
-                    const finalPosition = change.position ?? nextDrag[change.id]
+                    const finalPosition = change.position ?? (Object.hasOwn(nextDrag, change.id) ? nextDrag[change.id] : undefined)
                     if (finalPosition) committed.push([change.id, finalPosition])
-                    if (change.id in nextDrag) {
+                    if (Object.hasOwn(nextDrag, change.id)) {
                       delete nextDrag[change.id]
                       dragChanged = true
                     }
@@ -264,12 +265,19 @@ export function AgentSetup({ agent, draftKey, readGraph, close, renderModelPanel
               <h3>Agent identity</h3>
               <div className="metadata"><span>Role</span><strong>{agent.role || 'Agent'}</strong></div>
               {agent.description && <p>{agent.description}</p>}
-              <button className="open-setup" onClick={() => { setSelected('model'); focusInspector() }}>Configure model <ArrowRight size={15} aria-hidden="true" /></button>
-              <button className="secondary" onClick={() => { setSelected('instructions'); focusInspector() }}>Edit agent.md</button>
+              <button className="open-setup" onClick={() => { selectNode('model'); focusInspector() }}>Configure model <ArrowRight size={15} aria-hidden="true" /></button>
+              <button className="secondary" onClick={() => { selectNode('instructions'); focusInspector() }}>Edit agent.md</button>
             </>}
-            <div className="setup-model-panel" hidden={selected !== 'model'}>
-              {renderModelPanel ? renderModelPanel(modelPanelProps) : <HarnessPanel {...modelPanelProps} />}
-            </div>
+            {(modelPanelActivated || selected === 'model') && (
+              <div className="setup-model-panel" hidden={selected !== 'model'}>
+                <HarnessPanel
+                  nodeId={agent.id}
+                  readGraph={readGraph}
+                  instructions={instructions}
+                  modelDraft={{ value: model, onChange: (value) => editConfiguration({ model: value }) }}
+                />
+              </div>
+            )}
             {selected === 'instructions' && <>
               <h3>Instructions draft</h3>
               <label>agent.md<textarea name="instructions" className="mono" rows={12} maxLength={8000} value={instructions}

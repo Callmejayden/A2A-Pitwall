@@ -14,6 +14,129 @@ const defaultEdgeOptions = {
   labelBgBorderRadius: 5,
 }
 
+const NODE_W = 215
+const NODE_H = 112
+const VIEWPORT_MARGIN = 16
+const SPAWN_COL_STEP = 240
+const SPAWN_ROW_STEP = 136
+const CARD_CLEARANCE_X = 235
+const CARD_CLEARANCE_Y = 132
+const TIGHT_CLEARANCE_PAD = 4
+const FALLBACK_STAGGER = 24
+const FALLBACK_STAGGER_LIMIT = 144
+
+function clamp(value: number, min: number, max: number) {
+  return Math.min(Math.max(value, min), max)
+}
+
+function overlapsGenerous(candidate: { x: number; y: number }, existing: readonly AgentNode[]) {
+  return existing.some(
+    (node) =>
+      Math.abs(node.position.x - candidate.x) < CARD_CLEARANCE_X
+      && Math.abs(node.position.y - candidate.y) < CARD_CLEARANCE_Y,
+  )
+}
+
+function overlapsTight(candidate: { x: number; y: number }, existing: readonly AgentNode[]) {
+  return existing.some((node) => {
+    const clearanceX = (node.measured?.width ?? NODE_W) + TIGHT_CLEARANCE_PAD
+    const clearanceY = (node.measured?.height ?? NODE_H) + TIGHT_CLEARANCE_PAD
+    return (
+      Math.abs(node.position.x - candidate.x) < clearanceX
+      && Math.abs(node.position.y - candidate.y) < clearanceY
+    )
+  })
+}
+
+function findSpawnPosition(
+  topLeft: { x: number; y: number },
+  bottomRight: { x: number; y: number },
+  existing: readonly AgentNode[],
+) {
+  const centerX = Math.round((topLeft.x + bottomRight.x - NODE_W) / 2)
+  const centerY = Math.round((topLeft.y + bottomRight.y - NODE_H) / 2)
+  const rawMinX = Math.ceil(topLeft.x + VIEWPORT_MARGIN)
+  const rawMaxX = Math.floor(bottomRight.x - NODE_W - VIEWPORT_MARGIN)
+  const rawMinY = Math.ceil(topLeft.y + VIEWPORT_MARGIN)
+  const rawMaxY = Math.floor(bottomRight.y - NODE_H - VIEWPORT_MARGIN)
+  const minX = rawMinX <= rawMaxX ? rawMinX : centerX
+  const maxX = rawMinX <= rawMaxX ? rawMaxX : centerX
+  const minY = rawMinY <= rawMaxY ? rawMinY : centerY
+  const maxY = rawMinY <= rawMaxY ? rawMaxY : centerY
+  const originX = clamp(centerX, minX, maxX)
+  const originY = clamp(centerY, minY, maxY)
+
+  const candidates: Array<{ x: number; y: number }> = []
+  const seen = new Set<string>()
+  const addCandidate = (x: number, y: number) => {
+    const cx = Math.round(clamp(x, minX, maxX))
+    const cy = Math.round(clamp(y, minY, maxY))
+    const key = `${cx},${cy}`
+    if (seen.has(key)) return
+    seen.add(key)
+    candidates.push({ x: cx, y: cy })
+  }
+
+  addCandidate(originX, originY)
+
+  const maxCols = Math.ceil(Math.max(originX - minX, maxX - originX) / SPAWN_COL_STEP)
+  const maxRows = Math.ceil(Math.max(originY - minY, maxY - originY) / SPAWN_ROW_STEP)
+  const maxRing = Math.min(Math.max(maxCols, maxRows, 1), 20)
+
+  for (let ring = 1; ring <= maxRing; ring += 1) {
+    const offsets: Array<{ col: number; row: number; dist: number }> = []
+    for (let row = -ring; row <= ring; row += 1) {
+      for (let col = -ring; col <= ring; col += 1) {
+        if (Math.max(Math.abs(col), Math.abs(row)) !== ring) continue
+        const dx = col * SPAWN_COL_STEP
+        const dy = row * SPAWN_ROW_STEP
+        offsets.push({ col, row, dist: dx * dx + dy * dy })
+      }
+    }
+    offsets.sort((a, b) => a.dist - b.dist || a.row - b.row || a.col - b.col)
+    for (const { col, row } of offsets) {
+      addCandidate(originX + col * SPAWN_COL_STEP, originY + row * SPAWN_ROW_STEP)
+    }
+  }
+
+  const spanX = maxX - minX
+  const spanY = maxY - minY
+  if (spanX > 0 || spanY > 0) {
+    const cols = spanX > 0 ? Math.min(12, Math.max(2, Math.ceil(spanX / 60))) : 0
+    const rows = spanY > 0 ? Math.min(12, Math.max(2, Math.ceil(spanY / 44))) : 0
+    const fineGrid: Array<{ x: number; y: number; dist: number }> = []
+    for (let r = 0; r <= rows; r += 1) {
+      const y = rows > 0 ? Math.round(minY + (spanY * r) / rows) : minY
+      for (let c = 0; c <= cols; c += 1) {
+        const x = cols > 0 ? Math.round(minX + (spanX * c) / cols) : minX
+        const dx = x - originX
+        const dy = y - originY
+        fineGrid.push({ x, y, dist: dx * dx + dy * dy })
+      }
+    }
+    fineGrid.sort((a, b) => a.dist - b.dist || a.y - b.y || a.x - b.x)
+    for (const point of fineGrid) {
+      addCandidate(point.x, point.y)
+    }
+  }
+
+  for (const candidate of candidates) {
+    if (!overlapsGenerous(candidate, existing)) return candidate
+  }
+  for (const candidate of candidates) {
+    if (!overlapsTight(candidate, existing)) return candidate
+  }
+
+  const staggerRangeX = Math.min(spanX, FALLBACK_STAGGER_LIMIT)
+  const staggerRangeY = Math.min(spanY, FALLBACK_STAGGER_LIMIT)
+  const offsetX = staggerRangeX > 0 ? (existing.length * FALLBACK_STAGGER) % (staggerRangeX + 1) : 0
+  const offsetY = staggerRangeY > 0 ? (existing.length * FALLBACK_STAGGER) % (staggerRangeY + 1) : 0
+  return {
+    x: Math.round(clamp(minX + offsetX, minX, maxX)),
+    y: Math.round(clamp(minY + offsetY, minY, maxY)),
+  }
+}
+
 function validConnection(connection: Edge | Connection) {
   return connection.source !== connection.target
 }
@@ -32,7 +155,7 @@ export function Editor({
   const nodes = useWorkspace((state) => state.nodes)
   const edges = useWorkspace((state) => state.edges)
   const canvas = useRef<HTMLElement>(null)
-  const { getViewport, screenToFlowPosition } = useReactFlow<AgentNode>()
+  const { screenToFlowPosition } = useReactFlow<AgentNode>()
   const { addAgent, onNodesChange, onEdgesChange, connect, reconnect } = useWorkspace.getState()
 
   const resolvedNodeTypes = useMemo<NodeTypes>(() => {
@@ -46,12 +169,10 @@ export function Editor({
   function add(agent: Agent) {
     if (!canvas.current) return
     const bounds = canvas.current.getBoundingClientRect()
-    const { zoom } = getViewport()
-    const offset = (nodes.length % 5) * 24
-    addAgent(agent, screenToFlowPosition({
-      x: bounds.left + bounds.width / 2 - 108 * zoom + offset,
-      y: bounds.top + bounds.height / 2 - 52 * zoom + offset,
-    }))
+    const topLeft = screenToFlowPosition({ x: bounds.left, y: bounds.top })
+    const bottomRight = screenToFlowPosition({ x: bounds.right, y: bounds.bottom })
+    const position = findSpawnPosition(topLeft, bottomRight, useWorkspace.getState().nodes)
+    addAgent(agent, position)
   }
 
   return (
@@ -84,7 +205,7 @@ export function Editor({
           <Controls position="bottom-left" showInteractive={false} />
           <MiniMap position="bottom-right" pannable zoomable nodeColor="#678aba" maskColor="#101012a8" />
         </ReactFlow>
-        <div className="canvas-label"><GitFork size={15} aria-hidden="true" /><span>Agent network</span><span className="canvas-count">{nodes.length} agents · {edges.length} links</span></div>
+        <div className="canvas-label"><GitFork size={15} aria-hidden="true" /><span>Agent network</span><span className="canvas-count">{nodes.length} {nodes.length === 1 ? 'agent' : 'agents'} · {edges.length} {edges.length === 1 ? 'link' : 'links'}</span></div>
         {nodes.length === 0 && <div className="canvas-empty">
           <GitFork size={30} aria-hidden="true" />
           <p>Add an agent to start your network.</p>

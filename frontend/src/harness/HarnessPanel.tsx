@@ -97,7 +97,7 @@ export function HarnessPanel({ nodeId, readGraph, modelDraft, instructions }: {
           return
         }
         if (!isJson) {
-          if (response.status === 502 || response.status === 503 || response.status === 504 || response.ok) {
+          if (response.status === 404 || response.status === 502 || response.status === 503 || response.status === 504 || response.ok) {
             throw new Error('Start the local harness bridge to use Ollama.')
           }
           throw new Error(`HTTP ${response.status}`)

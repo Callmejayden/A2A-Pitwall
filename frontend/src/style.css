@@ -74,7 +74,7 @@ h2, h3 { text-wrap: balance; }
   display: grid; place-items: center; width: 47px; height: 47px; flex: none; border-radius: 10px;
   background: var(--accent-surface); color: var(--accent); border: 1px solid #476998;
 }
-.workspace-actions { gap: 14px; }
+.workspace-actions { gap: 14px; flex-shrink: 0; }
 .demo-label { color: var(--muted); font-size: 12px; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .primary, .secondary {
   display: inline-flex; align-items: center; justify-content: center; gap: 8px;
@@ -104,9 +104,12 @@ input::placeholder, textarea::placeholder { color: #8793a7; }
   .app-nav svg { display: none; }
   .primary, .secondary { min-height: 44px; }
 }
+@media (max-width: 620px) {
+  .workspace-header { flex-wrap: wrap; gap: 12px 16px; }
+  .workspace-actions { width: 100%; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; }
+  .workspace-actions .demo-label { flex: 1 1 auto; min-width: 0; max-width: 100%; }
+}
 @media (max-width: 560px) {
-  .workspace-actions { align-items: end; flex-direction: column-reverse; gap: 3px; }
-  .workspace-actions .demo-label { max-width: 138px; }
   .workspace-icon { width: 38px; height: 38px; }
   .brand { font-size: 15px; gap: 6px; }
   .app-nav a { padding-inline: 5px; }

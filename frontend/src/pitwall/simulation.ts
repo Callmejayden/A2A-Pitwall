@@ -84,7 +84,7 @@ export const simulation = createStore<Simulation>((set, get) => ({
     runToken += 1
     clearPendingTimer()
     if (get().running) {
-      set({ running: false, phase: null, agents: {}, links: {}, summary: null })
+      set({ running: false, phase: null, events: [], agents: {}, links: {}, summary: null })
     }
   },
   clear: () => {
@@ -134,7 +134,9 @@ export const simulation = createStore<Simulation>((set, get) => ({
     if (!(await wait(950, token))) return
     if (routes.length > 0) set({ phase: 'Reading replies' })
     for (const { id, target } of routes) {
-      log('reply', `${targetName(target)} → ${startName} · ${sampleResults[targets.get(target)?.kind ?? ''] ?? 'Sample task received and reviewed.'}`)
+      const kind = targets.get(target)?.kind ?? ''
+      const result = Object.hasOwn(sampleResults, kind) ? sampleResults[kind] : undefined
+      log('reply', `${targetName(target)} → ${startName} · ${result ?? 'Sample task received and reviewed.'}`)
       set(({ agents, links }) => ({
         agents: { ...agents, [target]: 'complete' }, links: { ...links, [id]: 'complete' },
       }))
@@ -143,9 +145,10 @@ export const simulation = createStore<Simulation>((set, get) => ({
     if (routes.length > 0) {
       set({ summary: { ...summary, received: routes.length } })
       if (!(await wait(650, token))) return
-      log('review', `${startName} · Reviewed ${routes.length} sample replies`)
+      log('review', `${startName} · Reviewed ${routes.length} sample ${routes.length === 1 ? 'reply' : 'replies'}`)
     } else {
-      log('result', `${startName} · ${sampleResults[start.data.kind] ?? 'Sample task received and reviewed.'}`)
+      const result = Object.hasOwn(sampleResults, start.data.kind) ? sampleResults[start.data.kind] : undefined
+      log('result', `${startName} · ${result ?? 'Sample task received and reviewed.'}`)
     }
     log('result', `${startName} completed the simulation`)
     const hasStrategy = start.data.kind === 'strategy' || routes.some(({ target }) => targets.get(target)?.kind === 'strategy')

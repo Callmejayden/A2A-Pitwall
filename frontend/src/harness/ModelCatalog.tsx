@@ -33,7 +33,9 @@ export function ModelCatalog({ onChoose, disabled }: {
         </button>
       </div>
       {loading ? <small role="status">Checking local Ollama…</small> : result.error ? (
-        <small role="status">{result.error} You can still enter a tag manually.</small>
+        <small role="status">
+          {/[.!?]$/.test(result.error.trim()) ? result.error.trim() : `${result.error.trim()}.`} You can still enter a tag manually.
+        </small>
       ) : result.tags.length === 0 ? <small role="status">No models installed. Use Ollama to install a model.</small> : (
         <select name="installed-model" aria-label="Installed models" value="" disabled={disabled}
           onChange={(event) => onChoose(event.target.value)}>

@@ -1,7 +1,8 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
-const resolveInput = (path: string) => decodeURIComponent(new URL(path, import.meta.url).pathname)
+const resolveInput = (path: string) =>
+  decodeURIComponent(new URL(path, import.meta.url).pathname).replace(/^\/([A-Za-z]:\/)/, '$1')
 
 export default defineConfig({
   base: './',

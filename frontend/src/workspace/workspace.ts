@@ -1,7 +1,7 @@
 import { addEdge, applyEdgeChanges, applyNodeChanges, reconnectEdge, type Connection, type Edge, type OnEdgesChange, type OnNodesChange, type OnReconnect } from '@xyflow/react'
 import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
-import { createId, safeLocalStorage } from '../ui/storage'
+import { createId, isRecord, safeLocalStorage, UNSAFE_KEYS } from '../ui/storage'
 import { connectionStyle, type Agent, type AgentNode, type Workspace } from './graph'
 
 type WorkspaceStore = Workspace & {
@@ -20,20 +20,17 @@ export type WorkspaceOptions = {
   onRemoveNodes?: (ids: string[]) => void
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
 function sanitizeNode(value: unknown): AgentNode | null {
   if (!isRecord(value)) return null
-  if (typeof value.id !== 'string' || !value.id.trim()) return null
+  if (typeof value.id !== 'string' || !value.id.trim() || UNSAFE_KEYS.has(value.id)) return null
   if (!isRecord(value.position)) return null
   const { x, y } = value.position
   if (typeof x !== 'number' || !Number.isFinite(x) || typeof y !== 'number' || !Number.isFinite(y)) return null
   if (!isRecord(value.data)) return null
   const d = value.data
+  const rawKind = typeof d.kind === 'string' && d.kind.trim() ? d.kind : 'custom'
   const data: Agent = {
-    kind: typeof d.kind === 'string' && d.kind.trim() ? d.kind : 'custom',
+    kind: UNSAFE_KEYS.has(rawKind) ? 'custom' : rawKind,
     name: typeof d.name === 'string' ? d.name : '',
     role: typeof d.role === 'string' ? d.role : '',
     description: typeof d.description === 'string' ? d.description : '',
@@ -47,7 +44,7 @@ function sanitizeNode(value: unknown): AgentNode | null {
 
 function sanitizeEdge(value: unknown, validNodeIds: Set<string>): Edge | null {
   if (!isRecord(value)) return null
-  if (typeof value.id !== 'string' || !value.id.trim()) return null
+  if (typeof value.id !== 'string' || !value.id.trim() || UNSAFE_KEYS.has(value.id)) return null
   if (typeof value.source !== 'string' || typeof value.target !== 'string') return null
   if (value.source === value.target || !validNodeIds.has(value.source) || !validNodeIds.has(value.target)) return null
   const edge: Edge = {
