@@ -81,6 +81,12 @@ async def start(request):
     if scenario is None or request.headers.get("content-type") != "application/json":
         return JSONResponse({"error": "Unknown workflow or invalid content type"}, status_code=400)
 
+    if request.path_params["name"] == "coordinator":
+        topic = request.query_params.get("topic", "fuel")
+        if topic not in {"fuel", "pace"}:
+            return JSONResponse({"error": "Choose fuel or pace"}, status_code=400)
+        scenario = (scenario[0], topic)
+
     async def stream():
         async with httpx.AsyncClient(timeout=8, trust_env=False) as client:
             run = Run(client)
