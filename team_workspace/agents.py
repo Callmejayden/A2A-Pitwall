@@ -74,13 +74,25 @@ def change(name, data):
     return document(name)
 
 
-async def invoke(name, message):
+async def invoke(name, message, notify):
     cfg = json.loads(profile(name).read_text())
     settings = cfg["settings"]
     instructions = Path(cfg["instructions"]).read_text()
     skills = {key: Path(cfg["options"]["skills"][key]).read_text() for key in settings["skills"]}
     servers = {key: cfg["options"]["mcp"][key] for key in settings["mcp"]}
-    if cfg["adapter"] == "claude":
+    prompt = "\n\n".join([instructions, *skills.values(), message])
+    if cfg["adapter"] == "ollama":
+        from .ollama import answer
+        return await answer(settings["model"], "\n\n".join([instructions, *skills.values()]),
+                            message, servers, settings["tools"], notify)
+    if cfg["adapter"] == "codex":
+        args = ["exec", "--oss", "--local-provider", "ollama", "--sandbox", "read-only",
+                "--skip-git-repo-check", "--model", settings["model"], "-"]
+        stdin = prompt
+    elif cfg["adapter"] == "antigravity":
+        args = ["--model", settings["model"], "--print", prompt]
+        stdin = ""
+    elif cfg["adapter"] == "claude":
         args = ["-p", "--no-session-persistence", "--model", settings["model"],
                 "--strict-mcp-config", "--mcp-config", json.dumps({"mcpServers": servers}),
                 "--tools", ",".join(settings["tools"]), "--append-system-prompt",
@@ -115,22 +127,26 @@ async def invoke(name, message):
 def main():
     parser = argparse.ArgumentParser(description="Connect a trusted local agent to Nodal")
     parser.add_argument("name", help="Agent ID beginning with cli-")
-    parser.add_argument("--executable", required=True)
+    parser.add_argument("--executable")
     parser.add_argument("--instructions", required=True, type=Path)
-    parser.add_argument("--adapter", choices=["claude", "json"], required=True)
+    parser.add_argument("--adapter", choices=["claude", "codex", "antigravity", "ollama", "json"], required=True)
     parser.add_argument("--model", required=True)
     parser.add_argument("--resources", type=Path, help="Approved tools, skill files and MCP servers as JSON")
     args = parser.parse_args()
     dest = profile(args.name)
-    exe = shutil.which(args.executable)
-    if dest.exists() or not exe or not args.instructions.is_file():
+    exe = shutil.which(args.executable) if args.executable else None
+    if dest.exists() or (args.adapter != "ollama" and not exe) or not args.instructions.is_file():
         parser.error("Choose a new agent ID, installed executable and existing instruction file.")
     options = {"skills": {}, "tools": [], "mcp": {}}
     if args.resources:
         options.update(json.loads(args.resources.read_text()))
     for key, path in options["skills"].items():
         options["skills"][key] = str((args.resources.parent / path).resolve(strict=True))
-    write(dest, json.dumps(dict(adapter=args.adapter, executable=str(Path(exe).resolve()),
+    if args.adapter in {"codex", "antigravity"} and (options["mcp"] or options["tools"]):
+        parser.error("These native adapters use CLI-managed tools and MCP. Use a JSON adapter for managed selections.")
+    if args.adapter == "ollama" and any("url" not in cfg for cfg in options["mcp"].values()):
+        parser.error("Ollama MCP connections require a streamable HTTP URL.")
+    write(dest, json.dumps(dict(adapter=args.adapter, executable=str(Path(exe).resolve()) if exe else None,
                                 instructions=str(args.instructions.resolve()), cwd=str(args.instructions.resolve().parent),
                                 settings=Settings(model=args.model).model_dump(), options=options), indent=2))
     print(f"Registered {args.name}. Restart the workflow host.")
