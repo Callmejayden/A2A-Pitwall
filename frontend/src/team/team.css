@@ -11,3 +11,6 @@
 .team [aria-label="Run progress"] ul { padding: 0; list-style: none; }
 .team [aria-label="Run progress"] li { display: flex; flex-wrap: wrap; gap: 6px 16px; }
 .team .test-result { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 10px; }
+.team .model-catalog { margin-block: 12px; }
+.team .model-catalog-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.team .model-refresh { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; color: var(--accent); }

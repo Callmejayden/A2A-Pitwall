@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { downloadWorkflow, readWorkflowFile, type Stage } from './workflowFile'
+import { ModelCatalog } from '../harness/ModelCatalog'
 import { Topbar } from '../ui/Topbar'
 import '../style.css'
 import '../workflows/workflows.css'
@@ -61,6 +62,7 @@ async function execute(task: string, stages: Stage[], onEvent: (event: Exchange)
 function Team() {
   const [list, listAgents] = useState<{agents:string[]; available:string[]}>({agents:[],available:[]})
   const [newAgent, setNewAgent] = useState({name:'',model:'',instructions:''})
+  const [creatingAgent, setCreatingAgent] = useState(false)
   const [createStatus, setCreateStatus] = useState('')
   const [agent, edit] = useState<Agent>()
   const [selectedAgent, selectAgent] = useState('')
@@ -188,10 +190,11 @@ function Team() {
       </li>)}</ul>
     </section>}{replies.length>0 && <section aria-label="Agent replies"><h2>Agent replies</h2><div className="reply-grid">{replies.map((r,i)=><article key={i}><small>{r.sender}</small><h3>{r.target}</h3><p>{r.text}</p></article>)}</div></section>}{trace.length>0 && <details><summary>View run history for this task</summary>{trace.map((t,i)=><p key={i}>+{t.ms} ms · {t.kind} · {t.target} {t.text}</p>)}</details>}
     <fieldset disabled={busy}><legend>Manage connected agents</legend>
-    <details>
+    <details onToggle={event => setCreatingAgent(event.currentTarget.open)}>
       <summary>Add a local Ollama agent</summary>
       <label>New agent name<input placeholder="release-writer" maxLength={48} pattern="[a-z0-9-]+" value={newAgent.name} onChange={e=>setNewAgent({...newAgent,name:e.target.value})}/></label>
-      <label>Installed Ollama model<input placeholder="llama3.2" maxLength={128} value={newAgent.model} onChange={e=>setNewAgent({...newAgent,model:e.target.value})}/></label>
+      {creatingAgent && <ModelCatalog disabled={busy} onChoose={model => setNewAgent(current => ({...current, model}))}/>}
+      <label>Ollama model tag<input placeholder="llama3.2" maxLength={128} value={newAgent.model} onChange={e=>setNewAgent({...newAgent,model:e.target.value})}/></label>
       <label>Starting instructions<textarea maxLength={32000} value={newAgent.instructions} onChange={e=>setNewAgent({...newAgent,instructions:e.target.value})}/></label>
       <button className="secondary" disabled={!newAgent.name.trim() || !newAgent.model.trim()} onClick={()=>guard(async()=>{
         setCreateStatus('')
