@@ -1,0 +1,11 @@
+.workflow-page { overflow: auto; padding: clamp(16px, 4vw, 56px); }
+.workflow-page > *, .workflow-page section > * { max-width: 1050px; }
+.workflow-page h2 { margin: 18px 0 5px; }
+.workflow-page p, .workflow-page time { color: var(--muted); }
+.workflow-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 16px 0; }
+.workflow-actions [aria-pressed=true], .workflow-map .visited { border-color: var(--accent); color: var(--accent); }
+.workflow-map { height: 225px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.workflow-map .react-flow__node { text-transform: capitalize; }
+.workflow-page li { display: grid; grid-template-columns: 80px 65px minmax(0, 1fr); gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.workflow-page li b { text-transform: capitalize; }
+.workflow-page li small { font-family: var(--mono); }

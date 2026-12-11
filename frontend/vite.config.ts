@@ -11,12 +11,13 @@ export default defineConfig({
     rolldownOptions: {
       input: {
         demo: resolveInput('./index.html'),
+        workflows: resolveInput('./workflows.html'),
         editor: resolveInput('./editor.html'),
         harness: resolveInput('./harness.html'),
       },
     },
   },
   server: {
-    proxy: { '/api': 'http://127.0.0.1:8010' },
+    proxy: { '/api/workflows': 'http://127.0.0.1:8011', '/api': 'http://127.0.0.1:8010' },
   },
 })

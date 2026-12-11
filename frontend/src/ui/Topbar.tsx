@@ -2,6 +2,7 @@ import { Boxes, Cpu, Flag, GitFork } from 'lucide-react'
 
 const routes = [
   { id: 'pitwall', href: './', name: 'Pitwall', icon: Flag },
+  { id: 'workflows', href: './workflows.html', name: 'Workflows', icon: GitFork },
   { id: 'editor', href: './editor.html', name: 'Graph editor', icon: Boxes },
   { id: 'harness', href: './harness.html', name: 'Local harness', icon: Cpu },
 ] as const

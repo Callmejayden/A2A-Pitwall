@@ -17,16 +17,33 @@ Open the URL printed by Vite, usually `http://localhost:5173`.
 | Route | What to try |
 | --- | --- |
 | `/` | Click **Run demo** with the Race Engineer selected. Watch the two specialists review the driver's request, then read the fuel recommendation and the replies behind it. |
+| `/workflows.html` | Run three live A2A workflows and inspect each exchange. Start the workflow host below. |
 | `/editor.html` | Click **Add agent** twice, connect the right handle of one agent to the left handle of the other, and edit either in the inspector. Reload to verify local persistence. |
 | `/harness.html` | Create an instance for a standalone local assistant, send a prompt, and inspect its trace. Start the API bridge first, and start Ollama for inference. |
 
 Pitwall and the editor save their graphs separately in browser storage. Both work with only the frontend running. Open an agent’s setup canvas and select **Ollama model** when you want to use the bridge.
 
+## Three live A2A workflows
+
+With Python 3.11+ and uv, start the workflow host from the repository root in a separate terminal. Keep the frontend Vite development server running and open **Workflows**.
+
+```sh
+uv run --with-requirements examples/workflows/requirements.txt uvicorn examples.workflows.server:app --host 127.0.0.1 --port 8011
+```
+
+| Demo | What to inspect in the exchange timeline |
+| --- | --- |
+| Sequential handoff | Intake forwards a brief. The editor normalizes it and sends the edited text to the publisher. Match each reply to its request ID. |
+| Coordinator and specialist | Switch between fuel and pace. The engineer contacts the selected specialist and returns its finding. |
+| Parallel analysis | The race desk sends both requests before either reply arrives and combines both results into the stint report. |
+
+The agents have separate HTTP endpoints and Agent Cards on one localhost process. The official A2A Python SDK serves JSON-RPC `message/send` requests. The examples use deterministic handlers, fixed destinations, and one in-memory run context per execution. They work independently of Ollama, the harness bridge, and the Pitwall simulation. The static frontend needs a reverse proxy for `/api/workflows` if served outside Vite. Run `python3 -m examples.workflows.verify` against the local host to check all three workflows.
+
 ## One-minute demo
 
 Open Pitwall and leave the Race Engineer selected. The driver asks whether the car can stay out for five more laps. Click **Run demo** and point to the two active links as the engineer delegates the request. When the run completes, read the recommendation with its evidence. With 11.4 L remaining at 2.5 L per lap, the sample supports four complete laps. The telemetry reply adds lap-time context.
 
-Read the **Run evidence** timeline to show who sent, reviewed, and replied, with elapsed time from the start of the run. Select a node or edge to show that the network is editable. The Pitwall run uses deterministic sample data. The separate Ollama harness can send real single-agent prompts when a local model is available. A2A discovery and dispatch remain future work.
+Read the **Run evidence** timeline to show who sent, reviewed, and replied, with elapsed time from the start of the run. Select a node or edge to show that the network is editable. The Pitwall run uses deterministic sample data. The separate Ollama harness can send real single-agent prompts when a local model is available. Pitwall itself uses simulated dispatch. The Workflows page demonstrates live A2A messaging between fixed endpoints.
 
 ## Set up an agent
 
@@ -89,13 +106,13 @@ Check the bridge independently with `curl http://127.0.0.1:8010/api/health`. The
 
 Use **Local harness** for a standalone assistant, or open an agent's setup graph and select **Ollama model**. Enter a model tag and click **Create harness**. Vite forwards `/api` to the local bridge. Use **Update harness** after editing the agent or its connections. Each prompt starts a fresh chat turn, and restarting the bridge clears instances and traces.
 
-The harness panel shows the latest request ID, status, HTTP result, timing, and the functions that handled the request. The trace omits prompt and reply contents. Agent details provide Ollama context, and outgoing graph links are shown for reference. Live agent discovery and A2A dispatch are future work.
+The harness panel shows the latest request ID, status, HTTP result, timing, and the functions that handled the request. The trace omits prompt and reply contents. Agent details provide Ollama context, and outgoing graph links are shown for reference. The harness bridge does not dispatch to external A2A agents.
 
 The backend also supports opt-in tools and skills through the agent runtime. List registrations at `GET /api/extensions`, then select them when creating or updating a harness. See the [backend guide](backend/README.md) for a working API example and how to substitute a model adapter or register your own extensions.
 
 ## Verify changes
 
-- Run `npm run check` and `npm run build` in `frontend/`. The production build emits `index.html`, `editor.html`, and `harness.html`.
+- Run `npm run check` and `npm run build` in `frontend/`. The production build emits `index.html`, `editor.html`, `harness.html`, and `workflows.html`.
 - Rehearse Pitwall and edit a graph on `/editor.html` with the bridge stopped. Confirm both pages work and their saved graphs are separate.
 - Open `/harness.html` directly with the bridge running and create or remove an instance.
 - Run `python3 -m unittest discover -s tests -v` from the project root to verify runtime behavior.
