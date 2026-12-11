@@ -154,3 +154,5 @@ Open **Team workspace** and select **Sequential handoff**, **Coordinator and spe
 **Save to team library** stores the pipeline on the workflow host for other browsers using that host. **Save workflow** keeps a personal browser copy. Concurrent team edits are checked when saving. All users of the same local workspace have equal editing access. Applying an agent model takes effect on its next invocation.
 
 For Muse or another desktop harness, register a trusted headless wrapper using the JSON adapter if the product exposes a supported CLI or API. Nodal does not operate desktop app windows.
+
+Use **Check saved setup** in **Manage connected agents** to verify the instruction file and selected skills. The check also looks for the saved model in local Ollama or checks that the registered CLI executable and working directory are available. A workflow run verifies provider access and actual replies.

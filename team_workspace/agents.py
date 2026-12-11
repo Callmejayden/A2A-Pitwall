@@ -49,6 +49,37 @@ def document(name):
                 revision=hashlib.sha256((p.read_text() + instructions).encode()).hexdigest())
 
 
+def readiness(name):
+    """Check the saved setup without sending a prompt or invoking tools."""
+    from harness.ollama_harness import list_models
+
+    cfg = json.loads(profile(name).read_text())
+    issues = []
+    try:
+        Path(cfg["instructions"]).read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        issues.append("The instruction file is missing or unreadable.")
+    for skill in cfg["settings"]["skills"]:
+        try:
+            Path(cfg["options"]["skills"][skill]).read_text(encoding="utf-8")
+        except (KeyError, OSError, UnicodeError):
+            issues.append(f"The selected skill {skill} is missing or unreadable.")
+    if cfg["adapter"] == "ollama":
+        model = cfg["settings"]["model"]
+        try:
+            models = list_models()
+            if model not in models and f"{model}:latest" not in models:
+                issues.append(f"{model} is not installed in local Ollama.")
+        except RuntimeError:
+            issues.append("Start Ollama on the workflow host and check again.")
+    else:
+        if not shutil.which(cfg["executable"]):
+            issues.append("The registered CLI executable is missing or cannot run.")
+        if not Path(cfg["cwd"]).is_dir():
+            issues.append("The agent’s working directory is missing.")
+    return {"issues": issues, "adapter": cfg["adapter"]}
+
+
 def change(name, data):
     previous = document(name)
     if data.get("revision") != previous["revision"]:

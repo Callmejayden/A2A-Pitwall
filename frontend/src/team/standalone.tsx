@@ -28,6 +28,8 @@ async function request(url:string, init?:RequestInit) {
 function Team() {
   const [list, listAgents] = useState<{agents:string[]; available:string[]}>({agents:[],available:[]})
   const [agent, edit] = useState<Agent>()
+  const [selectedAgent, selectAgent] = useState('')
+  const [setup, setSetup] = useState('')
   const [task, setTask] = useState('Prepare a release note for the updated setup guide.')
   const [stages, setStages] = useState<Stage[]>([fresh()])
   const [title, name] = useState('My first workflow')
@@ -68,7 +70,7 @@ function Team() {
     if (!agent) return
     const result:Agent = await request(endpoint+'/'+agent.name,{method:'PUT',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({revision:agent.revision,[key]:agent[key]})})
-    edit({...agent,revision:result.revision}); report('Saved to the agent.')
+    setSetup(''); edit({...agent,revision:result.revision}); report('Saved to the agent.')
   }
   function update(i:number,patch:Partial<Stage>) {setStages(stages.map((s,j)=>i===j?{...s,...patch}:s))}
   async function run() {
@@ -123,8 +125,20 @@ function Team() {
       </li>)}</ul>
     </section>}{replies.length>0 && <section aria-label="Agent replies"><h2>Agent replies</h2><div className="reply-grid">{replies.map((r,i)=><article key={i}><small>{r.step}</small><h3>{r.agent}</h3><p>{r.text}</p></article>)}</div></section>}{trace.length>0 && <details><summary>View run history for this task</summary>{trace.map((t,i)=><p key={i}>+{t.ms} ms · {t.kind} · {t.target} {t.text}</p>)}</details>}
     <fieldset disabled={busy}><legend>Manage connected agents</legend>
-    <label>Agent<select value={agent?.name || ''} onChange={e=>guard(async()=>edit(await request(endpoint+'/'+e.target.value)))}><option value="" disabled>Select an agent</option>{list.agents.map(a=><option key={a}>{a}</option>)}</select></label>
+    <label>Agent<select value={selectedAgent} onChange={e=>{const id=e.target.value;selectAgent(id);edit(undefined);setSetup('');void guard(async()=>edit(await request(endpoint+'/'+id)))}}><option value="" disabled>Select an agent</option>{list.agents.map(a=><option key={a}>{a}</option>)}</select></label>
     {!list.agents.length && <p>Your administrator can connect a local agent using the Team workspace guide in the README.</p>}
+    {selectedAgent && <><button className="secondary" onClick={()=>guard(async()=>{
+      setSetup('')
+      try {
+        const check: {issues:string[]; adapter:string} = await request(endpoint+'/'+selectedAgent+'/readiness')
+        setSetup(check.issues.join(' ') || (check.adapter==='ollama'
+          ? 'Instruction files and the local model are available. Run a task to check replies and tools.'
+          : 'Instruction files and the CLI are available. Run a task to check provider access and replies.'))
+      } catch (error) {
+        setSetup(error instanceof Error ? error.message : 'Setup check failed.')
+      }
+    })}>Check saved setup</button>
+    <p aria-live="polite">{setup}</p></>}
     {agent && <><label>Agent instructions<textarea rows={6} value={agent.instructions} onChange={e=>edit({...agent,instructions:e.target.value})}/></label>
     <button className="secondary" onClick={()=>guard(()=>save('instructions'))}>Save instruction file</button>
     <label>Language model<input value={agent.settings.model} onChange={e=>edit({...agent,settings:{...agent.settings,model:e.target.value}})}/></label>

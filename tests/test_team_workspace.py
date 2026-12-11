@@ -10,7 +10,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from starlette.routing import Route
 
-from team_workspace.agents import change, document, invoke, profile
+from team_workspace.agents import change, document, invoke, profile, readiness
 from team_workspace.library import workflows
 from team_workspace.recipes import Recipe
 
@@ -38,6 +38,23 @@ class TeamTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(md.read_text(), "Review")
         change("cli-a", dict(revision=agent["revision"], settings={**agent["settings"], "model":"next"}))
         self.assertEqual(await invoke("cli-a", "input", self.fail), "next Review")
+
+    def test_setup_check_reports_missing_resources_and_accepts_default_ollama_tag(self):
+        root = Path(self.temp.name)
+        instructions = root / "agent.md"
+        profile("cli-a").write_text(json.dumps({
+            "adapter": "ollama", "instructions": str(instructions),
+            "settings": {"model": "local-model", "skills": ["briefing"]},
+            "options": {"skills": {"briefing": str(root / "SKILL.md")}},
+        }))
+        with patch("harness.ollama_harness.list_models", return_value=["local-model:latest"]):
+            issues = readiness("cli-a")["issues"]
+            self.assertEqual(len(issues), 2)
+            self.assertIn("instruction file", issues[0])
+            self.assertIn("briefing", issues[1])
+            instructions.write_text("Write a brief.")
+            (root / "SKILL.md").write_text("Use concise headings.")
+            self.assertEqual(readiness("cli-a")["issues"], [])
 
     async def test_parallel_join_and_fallback(self):
         called = []

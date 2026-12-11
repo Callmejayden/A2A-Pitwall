@@ -19,7 +19,7 @@ from starlette.routing import Mount, Route
 
 from .scenarios import AGENTS, SCENARIOS, respond
 
-from team_workspace.agents import catalog, change, document, invoke
+from team_workspace.agents import catalog, change, document, invoke, readiness
 from team_workspace.recipes import Recipe
 from team_workspace.library import workflows
 
@@ -88,6 +88,16 @@ def mount_agent(name, description):
     return Mount(f"/agents/{name}", A2AStarletteApplication(agent_card=card, http_handler=handler).build())
 
 
+async def check_agent(request):
+    name = request.path_params["agent"]
+    if name not in REGISTERED:
+        return JSONResponse({"error": "Unknown agent"}, status_code=404)
+    try:
+        return JSONResponse(await asyncio.to_thread(readiness, name))
+    except (OSError, ValueError):
+        return JSONResponse({"error": "The saved agent registration could not be read."}, status_code=409)
+
+
 async def team_agents(request):
     name = request.path_params.get("agent")
     if name is None:
@@ -101,7 +111,9 @@ async def team_agents(request):
             return JSONResponse({"error": "Expected JSON"}, status_code=415)
         return JSONResponse(change(name, await request.json()))
     except (ValueError, OSError, TypeError, AttributeError):
-        return JSONResponse({"error": "Could not save. Reload and check your settings."}, status_code=409)
+        message = ("Could not read agent settings. Use Check saved setup for details." if request.method == "GET"
+                   else "Could not save. Reload and check your settings.")
+        return JSONResponse({"error": message}, status_code=409)
 
 
 async def start(request):
@@ -153,6 +165,7 @@ async def start(request):
 
 app = Starlette(routes=[Route("/api/workflows/team/library", workflows, methods=["GET", "PUT"]),
                         Route("/api/workflows/team/agents", team_agents),
+                        Route("/api/workflows/team/agents/{agent}/readiness", check_agent),
                         Route("/api/workflows/team/agents/{agent}", team_agents, methods=["GET", "PUT"]),
                         Route("/api/workflows/{name}", start, methods=["POST"]),
                         *(mount_agent(name, description) for name, description in (AGENTS | dict.fromkeys(REGISTERED, "Registered team agent")).items())])
