@@ -7,6 +7,8 @@ import './team.css'
 
 type Group = 'skills' | 'tools' | 'mcp'
 type Agent = {name:string; instructions:string; revision:string; settings:Record<Group,string[]> & {model:string}; options:Record<Group,string[]>}
+type Exchange = { kind: string; ms: number; text: string; sender?: string; target?: string; requestId?: string }
+type SharedWorkflow = {name:string; revision:number; task:string; stages:Stage[]}
 type Stage = {otherwise?:string; instruction:string; contains:string; agents:string[]}
 const fresh = (): Stage => ({instruction:'', contains:'', agents:['publisher']})
 const starters = [
@@ -29,15 +31,33 @@ function Team() {
   const [task, setTask] = useState('Prepare a release note for the updated setup guide.')
   const [stages, setStages] = useState<Stage[]>([fresh()])
   const [title, name] = useState('My first workflow')
-  const [shared, setShared] = useState<{name:string; revision:number; task:string; stages:Stage[]}[]>([])
+  const [shared, setShared] = useState<SharedWorkflow[]>([])
   const [opened, setOpened] = useState({name:"",revision:0})
   const [saved, library] = useState<string[]>([])
   const [status, report] = useState('')
-  const [trace, log] = useState<string[]>([])
+  const [trace, log] = useState<Exchange[]>([])
   const [replies, setReplies] = useState<{agent:string;step:string;text:string}[]>([])
   const [busy, lock] = useState(false)
+  const [running, setRunning] = useState(false)
+  const exchanges = new Map(trace.filter(event => event.requestId && event.sender).map(event => [event.requestId, event]))
+  function openShared(workflow: SharedWorkflow) {
+    setOpened(workflow)
+    name(workflow.name)
+    setTask(workflow.task)
+    setStages(workflow.stages)
+    setReplies([])
+    log([])
+    report('')
+  }
   useEffect(() => { request(endpoint).then(listAgents).catch(e => report(e.message))
-    request('/api/workflows/team/library').then(setShared).catch(e=>report(e.message))
+    request('/api/workflows/team/library').then((workflows: SharedWorkflow[]) => {
+      setShared(workflows)
+      const linkedName = new URLSearchParams(location.search).get('workflow')
+      if (!linkedName) return
+      const linked = workflows.find(workflow => workflow.name === linkedName)
+      if (linked) openShared(linked)
+      else report('This workflow could not be found on this host.')
+    }).catch(e=>report(e.message))
     library(Object.keys(localStorage).filter(k=>k.startsWith('nodal.recipe.')).map(k=>k.slice(13)))
   }, [])
   async function guard(action:()=>Promise<void>) {
@@ -52,26 +72,31 @@ function Team() {
   }
   function update(i:number,patch:Partial<Stage>) {setStages(stages.map((s,j)=>i===j?{...s,...patch}:s))}
   async function run() {
-    log([]); setReplies([])
-    const response = await fetch('/api/workflows/custom',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({task,stages})})
-    if (!response.ok || !response.body) throw Error('Check the task, steps and selected agents, then retry.')
-    const reader=response.body.pipeThrough(new TextDecoderStream()).getReader()
-    let buffer='', ended=false
-    while(true) {
-      const chunk=await reader.read()
-      if(chunk.done) break
-      const lines=(buffer+chunk.value).split('\n'); buffer=lines.pop() || ''
-      for(const line of lines) {const e=JSON.parse(line);log(old=>[...old,`+${e.ms} ms · ${e.kind} · ${e.target || ''} ${e.text}`])
-        if(e.kind==='reply' && e.sender?.startsWith('Step ')) setReplies(old=>[...old,{agent:e.target,step:e.sender,text:e.text}])
-        if(['complete','failed'].includes(e.kind)){ended=true;report(e.text)}}
-    }
-    if(!ended) throw Error('The connection ended before the result arrived.')
+    log([]); setReplies([]); setRunning(true)
+    try {
+      const response = await fetch('/api/workflows/custom',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({task,stages})})
+      if (!response.ok || !response.body) throw Error('Check the task, steps and selected agents, then retry.')
+      const reader=response.body.pipeThrough(new TextDecoderStream()).getReader()
+      let buffer='', ended=false
+      while(true) {
+        const chunk=await reader.read()
+        if(chunk.done) break
+        const lines=(buffer+chunk.value).split('\n'); buffer=lines.pop() || ''
+        for(const line of lines) {const e: Exchange = JSON.parse(line);log(old=>[...old,e])
+          const {target, sender, text} = e
+          if (e.kind === 'reply' && target && sender?.startsWith('Step ')) {
+            setReplies(old => [...old, {agent:target, step:sender, text}])
+          }
+          if(['complete','failed'].includes(e.kind)){ended=true;report(e.text)}}
+      }
+      if(!ended) throw Error('The connection ended before the result arrived.')
+    } finally { setRunning(false) }
   }
   return <div className="app"><Topbar active="team"/><main id="workspace-main" className="workflow-page team"><h1>Team workspace</h1>
     <p>Choose who will do the work, describe the task, then run it. Try Publisher first with sample data.</p>
     <fieldset disabled={busy}><legend>Build a workflow</legend>
     <div className="workflow-actions">{starters.map(t=><button className="secondary" key={t.name} onClick={()=>{setOpened({name:'',revision:0});name(t.name);setTask(t.task);setStages(t.stages);setReplies([]);log([]);report('')}}>{t.name}</button>)}</div>
-    <label>Open team workflow<select value="" onChange={e=>{const v=shared.find(x=>x.name===e.target.value);if(v){setOpened(v);name(v.name);setTask(v.task);setStages(v.stages);setReplies([]);log([]);report('')}}}><option value="">Choose from the shared library</option>{shared.map(v=><option key={v.name}>{v.name}</option>)}</select></label>
+    <label>Open team workflow<select value="" onChange={e=>{const v=shared.find(x=>x.name===e.target.value);if(v) openShared(v)}}><option value="">Choose from the shared library</option>{shared.map(v=><option key={v.name}>{v.name}</option>)}</select></label>
     <label>Open saved workflow<select value="" onChange={e=>{setOpened({name:'',revision:0});const k=e.target.value;const v=JSON.parse(localStorage.getItem('nodal.recipe.'+k)!);name(k);setTask(v.task);setStages(v.stages);setReplies([]);log([]);report('')}}><option value="">Choose from this browser</option>{saved.map(k=><option key={k}>{k}</option>)}</select></label>
     <label>Workflow name<input value={title} onChange={e=>name(e.target.value)}/></label>
     <label>What needs to get done?<textarea value={task} onChange={e=>setTask(e.target.value)}/></label>
@@ -89,7 +114,14 @@ function Team() {
       setOpened(v);setShared(await request('/api/workflows/team/library'));report('Saved to the team library.')
     })}>Save to team library</button>
     <button className="primary" disabled={!task.trim() || stages.some(s=>!s.agents.length || s.agents.length>3) || !list.available.length} onClick={()=>guard(run)}>Run workflow</button></div></fieldset>
-    <p role="status">{busy?'Working…':status}</p>{replies.length>0 && <section aria-label="Agent replies"><h2>Agent replies</h2><div className="reply-grid">{replies.map((r,i)=><article key={i}><small>{r.step}</small><h3>{r.agent}</h3><p>{r.text}</p></article>)}</div></section>}{trace.length>0 && <details><summary>View run history for this task</summary>{trace.map((t,i)=><p key={i}>{t}</p>)}</details>}
+    {opened.name === title && opened.revision > 0 && <a className="team-link" href={`?workflow=${encodeURIComponent(opened.name)}`}>Link to saved workflow</a>}
+    <p role="status">{busy?'Working…':status}</p>{exchanges.size > 0 && <section aria-label="Run progress">
+      <h2>Run progress</h2>
+      <ul>{Array.from(exchanges.values(), exchange => <li key={exchange.requestId}>
+        <strong>{exchange.sender} · {exchange.target}</strong>
+        <span>{exchange.kind === 'reply' ? 'Replied' : exchange.kind === 'exchange_error' ? exchange.text : running ? 'Waiting for reply' : 'No reply'}</span>
+      </li>)}</ul>
+    </section>}{replies.length>0 && <section aria-label="Agent replies"><h2>Agent replies</h2><div className="reply-grid">{replies.map((r,i)=><article key={i}><small>{r.step}</small><h3>{r.agent}</h3><p>{r.text}</p></article>)}</div></section>}{trace.length>0 && <details><summary>View run history for this task</summary>{trace.map((t,i)=><p key={i}>+{t.ms} ms · {t.kind} · {t.target} {t.text}</p>)}</details>}
     <fieldset disabled={busy}><legend>Manage connected agents</legend>
     <label>Agent<select value={agent?.name || ''} onChange={e=>guard(async()=>edit(await request(endpoint+'/'+e.target.value)))}><option value="" disabled>Select an agent</option>{list.agents.map(a=><option key={a}>{a}</option>)}</select></label>
     {!list.agents.length && <p>Your administrator can connect a local agent using the Team workspace guide in the README.</p>}

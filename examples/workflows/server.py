@@ -42,16 +42,20 @@ class Run:
         request_id = uuid4().hex
         exchange = dict(sender=sender, target=target, requestId=request_id)
         self.emit("send", text=text, **exchange)
-        response = await self.client.post(f"{BASE}/agents/{target}/", json={
-            "jsonrpc": "2.0", "method": "message/send", "id": request_id,
-            "params": {"message": {"kind": "message", "role": "user", "messageId": request_id,
-                                   "contextId": self.id, "parts": [{"kind": "text", "text": text}]}},
-        })
-        response.raise_for_status()
-        payload = response.json()
-        if "error" in payload or payload.get("id") != request_id:
-            raise RuntimeError(f"{target} could not complete the exchange")
-        reply = payload["result"]["parts"][0]["text"]
+        try:
+            response = await self.client.post(f"{BASE}/agents/{target}/", json={
+                "jsonrpc": "2.0", "method": "message/send", "id": request_id,
+                "params": {"message": {"kind": "message", "role": "user", "messageId": request_id,
+                                       "contextId": self.id, "parts": [{"kind": "text", "text": text}]}},
+            })
+            response.raise_for_status()
+            payload = response.json()
+            if "error" in payload or payload.get("id") != request_id:
+                raise RuntimeError(f"{target} could not complete the exchange")
+            reply = payload["result"]["parts"][0]["text"]
+        except (httpx.HTTPError, KeyError, IndexError, TypeError, ValueError, RuntimeError):
+            self.emit("exchange_error", text=f"{target} did not return a usable reply.", **exchange)
+            raise
         self.emit("reply", text=reply, **exchange)
         return reply
 

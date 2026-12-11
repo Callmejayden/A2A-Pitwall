@@ -7,3 +7,6 @@
 .team .reply-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr)); gap:12px; }
 .reply-grid article { padding:16px; background:var(--panel); border:1px solid var(--line); border-radius:8px; }
 .reply-grid p { white-space:pre-wrap; overflow-wrap:anywhere; }
+.team-link { color: var(--accent); display: inline-block; margin-bottom: 12px; }
+.team [aria-label="Run progress"] ul { padding: 0; list-style: none; }
+.team [aria-label="Run progress"] li { display: flex; flex-wrap: wrap; gap: 6px 16px; }
