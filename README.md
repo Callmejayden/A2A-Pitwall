@@ -124,3 +124,25 @@ The backend also supports opt-in tools and skills through the agent runtime. Lis
 
 - [React Flow source](https://github.com/xyflow/xyflow) and [custom nodes example](https://reactflow.dev/examples/nodes/custom-node)
 - [Find Skills](https://github.com/vercel-labs/skills) (`find-skills`), [Code Review](https://github.com/mattpocock/skills) (`code-review`), and [Design Taste Frontend](https://github.com/Leonxlnx/taste-skill) (`design-taste-frontend`)
+
+## Team workspace pilot
+
+Employees open **Team workspace**, enter a task, and choose one to three agents per step. Agents in the same step work in parallel. The next step receives their combined replies. Enter a phrase under **Only run when the input contains** to skip that step unless the preceding result contains the phrase. Save named workflows in this browser. Run history is visible for the current task.
+
+Start the frontend and workflow host as described above. An administrator can register an existing instruction file with the host environment’s Python before restarting the host:
+
+```sh
+python -m team_workspace.agents cli-writer --adapter ollama --model llama3.2 --instructions /path/to/AGENTS.md
+```
+
+Use an installed model tag. For Claude Code, Codex or Antigravity, select adapter `claude`, `codex` or `antigravity` and add `--executable` with the installed CLI name. Codex uses its Ollama local provider. Claude Code and Antigravity use their configured providers and credentials. Their native installations must support headless operation.
+
+For a custom executable, select `--adapter json`. It receives one JSON object on stdin with prompt, instructions, model, selected skill texts, tool names and MCP configurations, and returns plain text on stdout. Register only trusted programs. Registrations live under `~/.nodal-team` (override with `NODAL_TEAM_HOME`).
+
+Optionally pass `--resources resources.json` when registering. For a direct Ollama agent the following example exposes a skill file and a tool served by an existing streamable HTTP MCP server. Replace these example paths and names with actual resources.
+
+```json
+{"skills":{"briefing":"skills/briefing/SKILL.md"},"mcp":{"reports":{"url":"http://127.0.0.1:8100/mcp"}},"tools":["reports__lookup_report"]}
+```
+
+Choose the agent under **Manage connected agents**. **Save instruction file** writes directly to the registered file. **Apply model and resources** sets the next invocation’s configuration. Codex and Antigravity use native CLI-managed MCP and tool settings; use the Ollama or JSON adapter for Nodal-managed selections. The pilot is single-user and local. Anyone with access to that workspace can change its connected agents.
