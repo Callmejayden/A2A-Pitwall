@@ -7,6 +7,7 @@ from typing import Any
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from starlette.datastructures import Headers
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from agent_runtime.contracts import ModelProvider, Skill, Tool
@@ -22,6 +23,17 @@ _LOOPBACK_ORIGIN_RE = re.compile(
     r"^http://(127\.0\.0\.1|localhost|\[::1\])(?::(\d{1,5}))?\Z",
     re.IGNORECASE | re.ASCII,
 )
+
+
+class LocalTrustedHostMiddleware(TrustedHostMiddleware):
+    async def __call__(self, scope, receive, send):
+        # Starlette splits Host at the first colon, including inside IPv6 literals.
+        if scope["type"] == "http" and "[::1]" in self.allowed_hosts:
+            hosts = Headers(scope=scope).getlist("host")
+            if len(hosts) == 1 and re.fullmatch(r"\[::1\](?::[0-9]{1,5})?", hosts[0]):
+                await self.app(scope, receive, send)
+                return
+        await super().__call__(scope, receive, send)
 
 
 def _is_loopback_origin(origin: str) -> bool:
@@ -101,7 +113,7 @@ def create_app(
                 return JSONResponse({"detail": "Content-Type must be application/json."}, status_code=415)
         return await call_next(request)
 
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(allowed_hosts))
+    app.add_middleware(LocalTrustedHostMiddleware, allowed_hosts=list(allowed_hosts))
 
     app.include_router(create_harness_router(OllamaProvider() if provider is None else provider, tools, skills))
     if list_models_fn is not None:
