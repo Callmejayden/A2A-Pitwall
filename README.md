@@ -146,3 +146,11 @@ Optionally pass `--resources resources.json` when registering. For a direct Olla
 ```
 
 Choose the agent under **Manage connected agents**. **Save instruction file** writes directly to the registered file. **Apply model and resources** sets the next invocation’s configuration. Codex and Antigravity use native CLI-managed MCP and tool settings; use the Ollama or JSON adapter for Nodal-managed selections. The pilot is single-user and local. Anyone with access to that workspace can change its connected agents.
+
+### Build a pipeline together
+
+Open **Team workspace** and select **Sequential handoff**, **Coordinator and specialist**, or **Parallel team review**. Replace the sample agents with your connected harnesses. For routing, enter a phrase and choose a fallback agent. For parallel work, select up to three agents in one step. Each gets the same input; their individual replies appear side by side and the next step receives all of them.
+
+**Save to team library** stores the pipeline on the workflow host for other browsers using that host. **Save workflow** keeps a personal browser copy. Concurrent team edits are checked when saving. All users of the same local workspace have equal editing access. Applying an agent model takes effect on its next invocation.
+
+For Muse or another desktop harness, register a trusted headless wrapper using the JSON adapter if the product exposes a supported CLI or API. Nodal does not operate desktop app windows.

@@ -1,0 +1,70 @@
+import asyncio
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from starlette.routing import Route
+
+from team_workspace.agents import change, document, invoke, profile
+from team_workspace.library import workflows
+from team_workspace.recipes import Recipe
+
+
+class TeamTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        env = patch.dict(os.environ, NODAL_TEAM_HOME=self.temp.name)
+        env.start()
+        self.addCleanup(env.stop)
+
+    async def test_current_model_and_real_instruction_file(self):
+        root = Path(self.temp.name)
+        exe = root / "agent"
+        exe.write_text('#!/usr/bin/env python3\nimport sys,json\np=json.load(sys.stdin); print(p["model"],p["instructions"])')
+        exe.chmod(0o700)
+        md = root / "agent.md"
+        md.write_text("Draft")
+        profile("cli-a").write_text(json.dumps(dict(adapter="json", executable=str(exe), cwd=str(root),
+            instructions=str(md), options=dict(skills={}, tools=[], mcp={}),
+            settings=dict(model="first", skills=[], tools=[], mcp=[]))))
+        agent = document("cli-a")
+        agent = change("cli-a", dict(revision=agent["revision"], instructions="Review"))
+        self.assertEqual(md.read_text(), "Review")
+        change("cli-a", dict(revision=agent["revision"], settings={**agent["settings"], "model":"next"}))
+        self.assertEqual(await invoke("cli-a", "input", self.fail), "next Review")
+
+    async def test_parallel_join_and_fallback(self):
+        called = []
+        ready = asyncio.Event()
+
+        class Run:
+            def emit(self, *args, **kwargs):
+                pass
+
+            async def send(self, step, agent, text):
+                called.append((agent, text))
+                if len(called) == 2:
+                    ready.set()
+                await asyncio.wait_for(ready.wait(), 1)
+                return agent
+
+        recipe = Recipe(task="brief", stages=[{"agents":["one","two"]},
+                        {"agents":["unused"],"contains":"missing","otherwise":"coordinator"}])
+        self.assertEqual(await recipe.execute(Run()), "coordinator")
+        self.assertEqual(called[-1], ("coordinator","one\n\ntwo"))
+
+    def test_shared_save_conflict(self):
+        app = FastAPI()
+        app.router.routes.append(Route("/library", workflows, methods=["GET","PUT"]))
+        with TestClient(app) as client:
+            body = dict(name="Release",task="Brief",stages=[{"agents":["writer"]}])
+            self.assertEqual(client.put("/library",json=body).status_code,200)
+            self.assertEqual(client.put("/library",json=body).status_code,409)
+            saved, = client.get("/library").json()
+            self.assertEqual(client.put("/library",json=saved).json()["revision"],2)
