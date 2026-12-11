@@ -13,3 +13,14 @@
 .workflow-result { margin-block: 18px; padding: 16px 20px; border-inline-start: 3px solid var(--green); background: var(--panel); }
 .workflow-result[data-state=failed] { border-color: #ffaaa3; }
 .workflow-result h2 { margin: 5px 0 0; font-size: 19px; }
+
+.exchange-inspector { padding: 14px; background: var(--panel); border: 1px solid var(--line); }
+.exchange-inspector button { float: right; margin-left: 8px; }
+.exchange-inspector small { overflow-wrap: anywhere; }
+.inspect-exchange { color: var(--accent); padding-block: 5px; }
+.inspect-exchange:hover { text-decoration: underline; }
+@media (max-width: 600px) {
+  .topbar:has([href="./workflows.html"]) { flex-wrap: wrap; gap: 0 8px; }
+  .workflow-page li { grid-template-columns: 58px minmax(0,1fr); }
+  .workflow-page li > div { grid-column: 1 / -1; }
+}

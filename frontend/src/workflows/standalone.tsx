@@ -19,6 +19,10 @@ function Workflows() {
   const [demo, choose] = useState<Demo>('sequential')
   const [topic, setTopic] = useState('fuel')
   const [events, record] = useState<Event[]>([])
+  const [requestId, inspect] = useState('')
+  const selected = events.filter(event => event.requestId === requestId)
+  const sent = selected.find(event => event.kind === 'send')
+  const reply = selected.find(event => event.kind === 'reply')
   const [error, fail] = useState('')
   const [running, busy] = useState(false)
   const { agents, description } = demos[demo]
@@ -39,7 +43,7 @@ function Workflows() {
   })
 
   async function run() {
-    busy(true); fail(''); record([])
+    busy(true); fail(''); record([]); inspect('')
     try {
       const response = await fetch('/api/workflows/' + demo + '?topic=' + topic, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', signal: AbortSignal.timeout(16000),
@@ -69,10 +73,10 @@ function Workflows() {
     <h1>Workflow demos</h1><p>Local A2A exchanges with deterministic agents and sample data.</p>
     <div className="workflow-actions">{(Object.keys(demos) as Demo[]).map(id =>
       <button key={id} className="secondary" disabled={running} aria-pressed={id === demo} onClick={() => {
-        choose(id); record([]); fail('')
+        choose(id); record([]); inspect(''); fail('')
       }}>{demos[id].title}</button>)}</div>
     <section><h2>{demos[demo].title}</h2><p>{description}</p>
-      <div className="workflow-actions">{demo === 'coordinator' && <label>Question <select value={topic} disabled={running} onChange={e => { setTopic(e.target.value); record([]); fail('') }}>
+      <div className="workflow-actions">{demo === 'coordinator' && <label>Question <select value={topic} disabled={running} onChange={e => { setTopic(e.target.value); record([]); inspect(''); fail('') }}>
         <option value="fuel">Fuel range</option><option value="pace">Lap pace</option></select></label>}
       <button className="primary" disabled={running} onClick={run}>{running ? 'Running…' : 'Run workflow'}</button></div>
       <div className="workflow-map"><ReactFlow key={demo} nodes={nodes} edges={edges} fitView nodesDraggable={false} nodesConnectable={false} colorMode="dark"><Background /></ReactFlow></div>
@@ -81,11 +85,17 @@ function Workflows() {
       <small>{terminal.kind === 'complete' ? 'Run complete' : 'Run failed'} · {terminal.ms} ms · {replies} of {sends} replies</small>
       <h2>{terminal.text}</h2>
     </section>}
-    <h2>Exchange timeline</h2>{error && <p role="alert">{error}</p>}
+    <h2>Exchange timeline</h2>
+    {sent && <section className="exchange-inspector" aria-label="Selected exchange">
+      <button className="secondary" onClick={() => inspect('')}>Show all events</button>
+      <h3>{sent.sender} → {sent.target}</h3>
+      <small>Request {sent.requestId}</small>
+      <p>{reply ? `Round trip: ${reply.ms - sent.ms} ms` : 'Awaiting reply'}</p>
+    </section>}{error && <p role="alert">{error}</p>}
     {!events.length && !error && <p>{running ? 'Waiting for the first exchange…' : 'Run the workflow to inspect messages and replies.'}</p>}
-    <ol role="log">{events.map((e,i) => <li key={i}><time>+{e.ms} ms</time><b>{e.kind}</b><div>
+    <ol role="log">{(sent ? selected : events).map((e,i) => <li key={i}><time>+{e.ms} ms</time><b>{e.kind}</b><div>
       <strong>{e.sender && e.target ? (e.kind === 'reply' ? e.target + ' → ' + e.sender : e.sender + ' → ' + e.target) : e.target}</strong>
-      <p>{e.text}</p>{e.requestId && <small>Request {e.requestId}</small>}</div></li>)}</ol>
+      <p>{e.text}</p>{e.requestId && !sent && <button className="inspect-exchange" onClick={() => inspect(e.requestId!)}>Inspect exchange</button>}</div></li>)}</ol>
   </main></div>
 }
 createRoot(document.getElementById('root')!).render(<Workflows />)

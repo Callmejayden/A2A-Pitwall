@@ -37,6 +37,8 @@ uv run --with-requirements examples/workflows/requirements.txt uvicorn examples.
 | Coordinator and specialist | Switch between fuel and pace. The engineer contacts the selected specialist and returns its finding. |
 | Parallel analysis | The race desk sends both requests before either reply arrives and combines both results into the stint report. |
 
+For a walkthrough, start with the result above the timeline. Click **Inspect exchange** on a message to isolate its send, receipt, and reply, including the measured round-trip time. **Show all events** returns to the full run.
+
 The agents have separate HTTP endpoints and Agent Cards on one localhost process. The official A2A Python SDK serves JSON-RPC `message/send` requests. The examples use deterministic handlers, fixed destinations, and one in-memory run context per execution. They work independently of Ollama, the harness bridge, and the Pitwall simulation. The static frontend needs a reverse proxy for `/api/workflows` if served outside Vite. Run `python3 -m examples.workflows.verify` against the local host to check all three workflows.
 
 ## One-minute demo

@@ -60,7 +60,7 @@ class Worker(AgentExecutor):
         if run is None:
             raise ValueError("Start a workflow to create a run context")
         message = context.get_user_input()
-        run.emit("receive", target=self.name, text=message)
+        run.emit("receive", target=self.name, text=message, requestId=context.message.message_id)
         result = await respond(self.name, message, lambda target, text: run.send(self.name, target, text))
         await event_queue.enqueue_event(new_agent_text_message(result, context_id=run.id))
 
