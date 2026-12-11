@@ -19,6 +19,10 @@ from starlette.routing import Mount, Route
 
 from .scenarios import AGENTS, SCENARIOS, respond
 
+from team_workspace.agents import catalog, change, document, invoke
+from team_workspace.recipes import Recipe
+
+REGISTERED = catalog()
 BASE = "http://127.0.0.1:8011"
 active = {}
 
@@ -61,7 +65,10 @@ class Worker(AgentExecutor):
             raise ValueError("Start a workflow to create a run context")
         message = context.get_user_input()
         run.emit("receive", target=self.name, text=message, requestId=context.message.message_id)
-        result = await respond(self.name, message, lambda target, text: run.send(self.name, target, text))
+        if self.name in REGISTERED:
+            result = await invoke(self.name, message, lambda tool: run.emit("tool", target=self.name, text=tool))
+        else:
+            result = await respond(self.name, message, lambda target, text: run.send(self.name, target, text))
         await event_queue.enqueue_event(new_agent_text_message(result, context_id=run.id))
 
     async def cancel(self, context, event_queue):
@@ -76,9 +83,26 @@ def mount_agent(name, description):
     return Mount(f"/agents/{name}", A2AStarletteApplication(agent_card=card, http_handler=handler).build())
 
 
+async def team_agents(request):
+    name = request.path_params.get("agent")
+    if name is None:
+        return JSONResponse({"agents": list(REGISTERED), "available": [*AGENTS, *REGISTERED]})
+    if name not in REGISTERED:
+        return JSONResponse({"error": "Unknown agent"}, status_code=404)
+    try:
+        if request.method == "GET":
+            return JSONResponse(document(name))
+        if request.headers.get("content-type") != "application/json":
+            return JSONResponse({"error": "Expected JSON"}, status_code=415)
+        return JSONResponse(change(name, await request.json()))
+    except (ValueError, OSError, TypeError, AttributeError):
+        return JSONResponse({"error": "Could not save. Reload and check your settings."}, status_code=409)
+
+
 async def start(request):
     scenario = SCENARIOS.get(request.path_params["name"])
-    if scenario is None or request.headers.get("content-type") != "application/json":
+    custom = request.path_params["name"] == "custom"
+    if (scenario is None and not custom) or request.headers.get("content-type") != "application/json":
         return JSONResponse({"error": "Unknown workflow or invalid content type"}, status_code=400)
 
     if request.path_params["name"] == "coordinator":
@@ -87,15 +111,24 @@ async def start(request):
             return JSONResponse({"error": "Choose fuel or pace"}, status_code=400)
         scenario = (scenario[0], topic)
 
+    recipe = None
+    if custom:
+        try:
+            recipe = Recipe.model_validate(await request.json())
+            if any(a not in AGENTS and a not in REGISTERED for stage in recipe.stages for a in stage.agents):
+                raise ValueError("Unknown agent")
+        except ValueError:
+            return JSONResponse({"error": "Choose 1–8 steps and registered agents."}, status_code=400)
+
     async def stream():
-        async with httpx.AsyncClient(timeout=8, trust_env=False) as client:
+        async with httpx.AsyncClient(timeout=55 if custom else 8, trust_env=False) as client:
             run = Run(client)
             active[run.id] = run
 
             async def execute():
                 try:
-                    async with asyncio.timeout(12):
-                        result = await run.send("operator", *scenario)
+                    async with asyncio.timeout(180 if custom else 12):
+                        result = await recipe.execute(run) if recipe else await run.send("operator", *scenario)
                     run.emit("complete", text=result)
                 except Exception as exc:
                     run.emit("failed", text=f"Workflow failed ({type(exc).__name__}).")
@@ -113,6 +146,8 @@ async def start(request):
     return StreamingResponse(stream(), media_type="application/x-ndjson")
 
 
-app = Starlette(routes=[Route("/api/workflows/{name}", start, methods=["POST"]),
-                        *(mount_agent(name, description) for name, description in AGENTS.items())])
+app = Starlette(routes=[Route("/api/workflows/team/agents", team_agents),
+                        Route("/api/workflows/team/agents/{agent}", team_agents, methods=["GET", "PUT"]),
+                        Route("/api/workflows/{name}", start, methods=["POST"]),
+                        *(mount_agent(name, description) for name, description in (AGENTS | dict.fromkeys(REGISTERED, "Registered team agent")).items())])
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])
