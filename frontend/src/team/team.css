@@ -1,0 +1,6 @@
+.team fieldset { margin: 18px 0; border: 1px solid var(--line); border-radius: 8px; padding: 16px; background: var(--panel); min-width: 0; }
+.team legend { color: var(--accent); font-weight: 650; padding-inline: 6px; }
+.team label { display: block; margin: 10px 0; }
+.team :is(input:not([type=checkbox]),select,textarea) { display: block; width: 100%; padding: 8px; margin-top: 4px; border: 1px solid var(--line-strong); border-radius: 5px; background: var(--canvas); }
+.team .choices { display: flex; flex-wrap: wrap; gap: 12px; }
+.team details p { overflow-wrap: anywhere; }

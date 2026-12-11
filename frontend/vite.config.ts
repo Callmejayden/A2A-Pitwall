@@ -11,6 +11,7 @@ export default defineConfig({
     rolldownOptions: {
       input: {
         demo: resolveInput('./index.html'),
+        team: resolveInput('./team.html'),
         workflows: resolveInput('./workflows.html'),
         editor: resolveInput('./editor.html'),
         harness: resolveInput('./harness.html'),
