@@ -31,10 +31,16 @@ async def answer(model, instructions, prompt, servers, allowed_tools, notify):
                 if not reply.get("content"):
                     raise ValueError("Model returned an empty reply")
                 return reply["content"]
-            if len(calls) > 4:
-                raise ValueError("Model requested too many tools")
+            if not isinstance(calls, list) or len(calls) > 4:
+                raise ValueError("Model returned an invalid tool-call batch")
+            batch = []
             for call in calls:
-                function = call["function"]
+                function = call.get("function") if isinstance(call, dict) else None
+                if (not isinstance(function, dict) or not isinstance(function.get("name"), str)
+                        or function["name"] not in actions or not isinstance(function.get("arguments"), dict)):
+                    raise ValueError("Model requested an invalid or unselected tool")
+                batch.append(function)
+            for function in batch:
                 session, name = actions[function["name"]]
                 notify(function["name"])
                 result = await session.call_tool(name, arguments=function["arguments"])
