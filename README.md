@@ -160,3 +160,20 @@ Use **Check saved setup** in **Manage connected agents** to verify the instructi
 Use **Download workflow file** to share the task text, agent IDs, and steps with another Nodal installation. **Import workflow file** opens those settings as a draft. Replace any unavailable agents before running it. The file contains the workflow definition and task text, so review both before sharing.
 
 Use **Test this agent** to send one prompt with the saved model, instructions, and resources. This leaves your workflow draft open so you can continue building it after checking the reply.
+
+### Start the local workspace
+
+Build the browser interface once from the repository root. Rebuild after updating the frontend.
+
+```sh
+npm --prefix frontend ci
+npm --prefix frontend run build
+```
+
+Start Nodal in one terminal. The launcher serves the built pages, the A2A workflow API and the Ollama bridge on the same localhost port. Use it in place of the separate development servers.
+
+```sh
+uv run --with-requirements examples/workflows/requirements.txt --with-requirements backend/requirements.txt python -m team_workspace.launch
+```
+
+Open **Team workspace** at `http://127.0.0.1:8011/team.html`. Try **Parallel team review** and **Run workflow** to see two sample agents respond. For a live model, start Ollama separately and connect an agent. The workspace is reachable from browsers on the machine running the launcher.
