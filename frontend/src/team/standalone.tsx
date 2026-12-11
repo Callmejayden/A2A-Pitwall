@@ -29,12 +29,15 @@ function Team() {
   const [task, setTask] = useState('Prepare a release note for the updated setup guide.')
   const [stages, setStages] = useState<Stage[]>([fresh()])
   const [title, name] = useState('My first workflow')
+  const [shared, setShared] = useState<{name:string; revision:number; task:string; stages:Stage[]}[]>([])
+  const [opened, setOpened] = useState({name:"",revision:0})
   const [saved, library] = useState<string[]>([])
   const [status, report] = useState('')
   const [trace, log] = useState<string[]>([])
   const [replies, setReplies] = useState<{agent:string;step:string;text:string}[]>([])
   const [busy, lock] = useState(false)
   useEffect(() => { request(endpoint).then(listAgents).catch(e => report(e.message))
+    request('/api/workflows/team/library').then(setShared).catch(e=>report(e.message))
     library(Object.keys(localStorage).filter(k=>k.startsWith('nodal.recipe.')).map(k=>k.slice(13)))
   }, [])
   async function guard(action:()=>Promise<void>) {
@@ -67,8 +70,9 @@ function Team() {
   return <div className="app"><Topbar active="team"/><main id="workspace-main" className="workflow-page team"><h1>Team workspace</h1>
     <p>Choose who will do the work, describe the task, then run it. Try Publisher first with sample data.</p>
     <fieldset disabled={busy}><legend>Build a workflow</legend>
-    <div className="workflow-actions">{starters.map(t=><button className="secondary" key={t.name} onClick={()=>{name(t.name);setTask(t.task);setStages(t.stages);setReplies([]);log([]);report('')}}>{t.name}</button>)}</div>
-    <label>Open saved workflow<select value="" onChange={e=>{const k=e.target.value;const v=JSON.parse(localStorage.getItem('nodal.recipe.'+k)!);name(k);setTask(v.task);setStages(v.stages);setReplies([]);log([]);report('')}}><option value="">Choose from this browser</option>{saved.map(k=><option key={k}>{k}</option>)}</select></label>
+    <div className="workflow-actions">{starters.map(t=><button className="secondary" key={t.name} onClick={()=>{setOpened({name:'',revision:0});name(t.name);setTask(t.task);setStages(t.stages);setReplies([]);log([]);report('')}}>{t.name}</button>)}</div>
+    <label>Open team workflow<select value="" onChange={e=>{const v=shared.find(x=>x.name===e.target.value);if(v){setOpened(v);name(v.name);setTask(v.task);setStages(v.stages);setReplies([]);log([]);report('')}}}><option value="">Choose from the shared library</option>{shared.map(v=><option key={v.name}>{v.name}</option>)}</select></label>
+    <label>Open saved workflow<select value="" onChange={e=>{setOpened({name:'',revision:0});const k=e.target.value;const v=JSON.parse(localStorage.getItem('nodal.recipe.'+k)!);name(k);setTask(v.task);setStages(v.stages);setReplies([]);log([]);report('')}}><option value="">Choose from this browser</option>{saved.map(k=><option key={k}>{k}</option>)}</select></label>
     <label>Workflow name<input value={title} onChange={e=>name(e.target.value)}/></label>
     <label>What needs to get done?<textarea value={task} onChange={e=>setTask(e.target.value)}/></label>
     {stages.map((s,i)=><fieldset key={i}><legend>Step {i+1}</legend><p>Selected agents work together in parallel. Their replies become the next step’s input.</p>
@@ -79,6 +83,11 @@ function Team() {
     {stages.length>1 && <button onClick={()=>setStages(stages.filter((_,j)=>i!==j))}>Remove step</button>}</fieldset>)}
     <div className="workflow-actions"><button className="secondary" disabled={stages.length>=8} onClick={()=>setStages([...stages,fresh()])}>Add step</button>
     <button className="secondary" disabled={!title.trim()} onClick={()=>guard(async()=>{localStorage.setItem('nodal.recipe.'+title,JSON.stringify({task,stages}));library([...new Set([...saved,title])]);report('Workflow saved in this browser.')})}>Save workflow</button>
+    <button className="secondary" disabled={!title.trim()} onClick={()=>guard(async()=>{
+      const v=await request('/api/workflows/team/library',{method:'PUT',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({name:title,revision:title===opened.name?opened.revision:0,task,stages})})
+      setOpened(v);setShared(await request('/api/workflows/team/library'));report('Saved to the team library.')
+    })}>Save to team library</button>
     <button className="primary" disabled={!task.trim() || stages.some(s=>!s.agents.length || s.agents.length>3) || !list.available.length} onClick={()=>guard(run)}>Run workflow</button></div></fieldset>
     <p role="status">{busy?'Working…':status}</p>{replies.length>0 && <section aria-label="Agent replies"><h2>Agent replies</h2><div className="reply-grid">{replies.map((r,i)=><article key={i}><small>{r.step}</small><h3>{r.agent}</h3><p>{r.text}</p></article>)}</div></section>}{trace.length>0 && <details><summary>View run history for this task</summary>{trace.map((t,i)=><p key={i}>{t}</p>)}</details>}
     <fieldset disabled={busy}><legend>Manage connected agents</legend>

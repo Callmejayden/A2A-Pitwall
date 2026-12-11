@@ -21,6 +21,7 @@ from .scenarios import AGENTS, SCENARIOS, respond
 
 from team_workspace.agents import catalog, change, document, invoke
 from team_workspace.recipes import Recipe
+from team_workspace.library import workflows
 
 REGISTERED = catalog()
 BASE = "http://127.0.0.1:8011"
@@ -146,7 +147,8 @@ async def start(request):
     return StreamingResponse(stream(), media_type="application/x-ndjson")
 
 
-app = Starlette(routes=[Route("/api/workflows/team/agents", team_agents),
+app = Starlette(routes=[Route("/api/workflows/team/library", workflows, methods=["GET", "PUT"]),
+                        Route("/api/workflows/team/agents", team_agents),
                         Route("/api/workflows/team/agents/{agent}", team_agents, methods=["GET", "PUT"]),
                         Route("/api/workflows/{name}", start, methods=["POST"]),
                         *(mount_agent(name, description) for name, description in (AGENTS | dict.fromkeys(REGISTERED, "Registered team agent")).items())])
