@@ -49,6 +49,29 @@ def document(name):
                 revision=hashlib.sha256((p.read_text() + instructions).encode()).hexdigest())
 
 
+def create_local(name: str, model: str, instructions: str):
+    """Create a Nodal-managed local profile with no executable or external resources."""
+    key = f"cli-{name}"
+    destination = profile(key)
+    settings = Settings(model=model).model_dump()
+    if len(instructions) > 32000:
+        raise ValueError("Instructions must be under 32,001 characters.")
+    if destination.exists():
+        raise FileExistsError(key)
+    directory = home().resolve() / "managed" / key
+    directory.mkdir(mode=0o700, parents=True)
+    instruction_file = directory / "agent.md"
+    try:
+        write(instruction_file, instructions)
+        write(destination, json.dumps(dict(adapter="ollama", executable=None, cwd=str(directory),
+            instructions=str(instruction_file), settings=settings, options={"skills": {}, "tools": [], "mcp": {}})))
+    except OSError:
+        instruction_file.unlink(missing_ok=True)
+        directory.rmdir()
+        raise
+    return document(key)
+
+
 def readiness(name):
     """Check the saved setup without sending a prompt or invoking tools."""
     from harness.ollama_harness import list_models

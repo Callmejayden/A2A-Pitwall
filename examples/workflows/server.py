@@ -19,7 +19,7 @@ from starlette.routing import Mount, Route
 
 from .scenarios import AGENTS, SCENARIOS, respond
 
-from team_workspace.agents import catalog, change, document, invoke, readiness
+from team_workspace.agents import catalog, change, create_local, document, invoke, readiness
 from team_workspace.recipes import Recipe
 from team_workspace.library import workflows
 
@@ -85,7 +85,35 @@ def mount_agent(name, description):
                      capabilities=AgentCapabilities(), default_input_modes=["text"], default_output_modes=["text"],
                      skills=[AgentSkill(id=name, name=name, description=description, tags=["demo"])])
     handler = DefaultRequestHandler(Worker(name), InMemoryTaskStore())
-    return Mount(f"/agents/{name}", A2AStarletteApplication(agent_card=card, http_handler=handler).build())
+    return Mount(f"/{name}", A2AStarletteApplication(agent_card=card, http_handler=handler).build())
+
+
+agent_app = Starlette(routes=[
+    mount_agent(name, description)
+    for name, description in (AGENTS | dict.fromkeys(REGISTERED, "Registered team agent")).items()
+])
+
+
+async def register_local(request):
+    if request.headers.get("content-type") != "application/json":
+        return JSONResponse({"error": "Expected JSON"}, status_code=415)
+    try:
+        data = await request.json()
+        if not isinstance(data, dict) or set(data) != {"name", "model", "instructions"} or not all(
+            isinstance(value, str) for value in data.values()
+        ):
+            raise ValueError("Invalid agent")
+        agent = create_local(**data)
+    except FileExistsError:
+        return JSONResponse({"error": "An agent with that name already exists."}, status_code=409)
+    except ValueError:
+        return JSONResponse({"error": "Use a lowercase agent name with hyphens, a model tag, and up to 32,000 characters of instructions."}, status_code=400)
+    except OSError:
+        return JSONResponse({"error": "The host could not save the new agent."}, status_code=500)
+    name = agent["name"]
+    agent_app.router.routes.append(mount_agent(name, "Nodal-managed local Ollama agent"))
+    REGISTERED[name] = True
+    return JSONResponse(agent, status_code=201)
 
 
 async def check_agent(request):
@@ -165,8 +193,9 @@ async def start(request):
 
 app = Starlette(routes=[Route("/api/workflows/team/library", workflows, methods=["GET", "PUT"]),
                         Route("/api/workflows/team/agents", team_agents),
+                        Route("/api/workflows/team/agents", register_local, methods=["POST"]),
                         Route("/api/workflows/team/agents/{agent}/readiness", check_agent),
                         Route("/api/workflows/team/agents/{agent}", team_agents, methods=["GET", "PUT"]),
                         Route("/api/workflows/{name}", start, methods=["POST"]),
-                        *(mount_agent(name, description) for name, description in (AGENTS | dict.fromkeys(REGISTERED, "Registered team agent")).items())])
+                        Mount("/agents", app=agent_app)])
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])

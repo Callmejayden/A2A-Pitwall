@@ -60,6 +60,8 @@ async function execute(task: string, stages: Stage[], onEvent: (event: Exchange)
 
 function Team() {
   const [list, listAgents] = useState<{agents:string[]; available:string[]}>({agents:[],available:[]})
+  const [newAgent, setNewAgent] = useState({name:'',model:'',instructions:''})
+  const [createStatus, setCreateStatus] = useState('')
   const [agent, edit] = useState<Agent>()
   const [selectedAgent, selectAgent] = useState('')
   const [setup, setSetup] = useState('')
@@ -186,6 +188,32 @@ function Team() {
       </li>)}</ul>
     </section>}{replies.length>0 && <section aria-label="Agent replies"><h2>Agent replies</h2><div className="reply-grid">{replies.map((r,i)=><article key={i}><small>{r.sender}</small><h3>{r.target}</h3><p>{r.text}</p></article>)}</div></section>}{trace.length>0 && <details><summary>View run history for this task</summary>{trace.map((t,i)=><p key={i}>+{t.ms} ms · {t.kind} · {t.target} {t.text}</p>)}</details>}
     <fieldset disabled={busy}><legend>Manage connected agents</legend>
+    <details>
+      <summary>Add a local Ollama agent</summary>
+      <label>New agent name<input placeholder="release-writer" maxLength={48} pattern="[a-z0-9-]+" value={newAgent.name} onChange={e=>setNewAgent({...newAgent,name:e.target.value})}/></label>
+      <label>Installed Ollama model<input placeholder="llama3.2" maxLength={128} value={newAgent.model} onChange={e=>setNewAgent({...newAgent,model:e.target.value})}/></label>
+      <label>Starting instructions<textarea maxLength={32000} value={newAgent.instructions} onChange={e=>setNewAgent({...newAgent,instructions:e.target.value})}/></label>
+      <button className="secondary" disabled={!newAgent.name.trim() || !newAgent.model.trim()} onClick={()=>guard(async()=>{
+        setCreateStatus('')
+        try {
+          const created: Agent = await request(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({...newAgent,name:newAgent.name.trim(),model:newAgent.model.trim()})})
+          listAgents(current => ({
+            agents:[...new Set([...current.agents,created.name])],
+            available:[...new Set([...current.available,created.name])],
+          }))
+          selectAgent(created.name)
+          edit(created)
+          setSetup('')
+          setTestResult('')
+          setNewAgent({name:'',model:'',instructions:''})
+          setCreateStatus('Agent created. It is available in your workflows.')
+        } catch (error) {
+          setCreateStatus(error instanceof Error ? error.message : 'Could not create the agent.')
+        }
+      })}>Create local agent</button>
+      <p role="status">{createStatus}</p>
+    </details>
     <label>Agent<select value={selectedAgent} onChange={e=>{const id=e.target.value;selectAgent(id);edit(undefined);setSetup('');setTestResult('');void guard(async()=>edit(await request(endpoint+'/'+id)))}}><option value="" disabled>Select an agent</option>{list.agents.map(a=><option key={a}>{a}</option>)}</select></label>
     {!list.agents.length && <p>Your administrator can connect a local agent using the Team workspace guide in the README.</p>}
     {selectedAgent && <><button className="secondary" onClick={()=>guard(async()=>{
