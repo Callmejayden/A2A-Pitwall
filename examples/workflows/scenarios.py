@@ -1,13 +1,16 @@
 """Deterministic agent behavior. All inter-agent calls go through send()."""
 
+import asyncio
 from collections.abc import Awaitable, Callable
 
 Send = Callable[[str, str], Awaitable[str]]
 SCENARIOS = {
     "coordinator": ("race-engineer", "fuel"),
+    "parallel": ("race-desk", "Prepare a stint report"),
     "sequential": ("intake", "  improve   setup guide  "),
 }
 AGENTS = {
+    "race-desk": "Request independent range and pace reports and combine both replies.",
     "race-engineer": "Route a driver question to the specialist responsible.",
     "fuel-analyst": "Compute the range from sample fuel telemetry.",
     "pace-analyst": "Compare the last lap with the sample reference lap.",
@@ -18,6 +21,11 @@ AGENTS = {
 
 
 async def respond(agent: str, message: str, send: Send) -> str:
+    if agent == "race-desk":
+        async with asyncio.TaskGroup() as tasks:
+            fuel = tasks.create_task(send("fuel-analyst", "fuel"))
+            pace = tasks.create_task(send("pace-analyst", "pace"))
+        return f"Stint report: {fuel.result()} {pace.result()}"
     if agent == "race-engineer":
         specialist = "pace-analyst" if message == "pace" else "fuel-analyst"
         finding = await send(specialist, message)
