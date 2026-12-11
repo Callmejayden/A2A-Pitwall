@@ -107,6 +107,22 @@ function Team() {
     setSetup(''); setTestResult(''); edit({...agent,revision:result.revision}); report('Saved to the agent.')
   }
   function update(i:number,patch:Partial<Stage>) {setStages(stages.map((s,j)=>i===j?{...s,...patch}:s))}
+  function moveStep(index: number, direction: -1 | 1) {
+    const destination = index + direction
+    setStages(current => {
+      const reordered = [...current]
+      const step = reordered[index]
+      reordered[index] = reordered[destination]
+      reordered[destination] = step
+      return reordered
+    })
+    report(`Moved step ${index + 1} to position ${destination + 1}.`)
+  }
+
+  function duplicateStep(index: number) {
+    setStages(current => [...current.slice(0, index + 1), {...current[index]}, ...current.slice(index + 1)])
+    report(`Duplicated step ${index + 1}.`)
+  }
   const missingAgents = [...new Set(stages.flatMap(stage => [...stage.agents, stage.contains && stage.otherwise].filter(Boolean)))].filter(id => !list.available.includes(id!))
   const canRun = task.trim() && list.available.length > 0 && missingAgents.length === 0 &&
     stages.every(stage => stage.agents.length >= 1 && stage.agents.length <= 3)
@@ -141,7 +157,15 @@ function Team() {
     <label>Instructions for this step<input maxLength={1500} value={s.instruction} onChange={e=>update(i,{instruction:e.target.value})}/></label>
     <label>Only run when the input contains<input maxLength={160} placeholder="Leave blank to always run" value={s.contains} onChange={e=>update(i,{contains:e.target.value})}/></label>
     {s.contains && <label>If the phrase is missing<select value={s.otherwise || ''} onChange={e=>update(i,{otherwise:e.target.value})}><option value="">Skip this step</option>{s.otherwise && !list.available.includes(s.otherwise) && <option value={s.otherwise}>{s.otherwise} (unavailable)</option>}{list.available.map(a=><option key={a} value={a}>Ask {a}</option>)}</select></label>}
-    {stages.length>1 && <button onClick={()=>setStages(stages.filter((_,j)=>i!==j))}>Remove step</button>}</fieldset>)}
+    <div className="workflow-actions">
+      <button className="secondary" disabled={i === 0} onClick={() => moveStep(i, -1)}>Move earlier</button>
+      <button className="secondary" disabled={i === stages.length - 1} onClick={() => moveStep(i, 1)}>Move later</button>
+      <button className="secondary" disabled={stages.length >= 8} onClick={() => duplicateStep(i)}>Duplicate step</button>
+      <button className="secondary" disabled={stages.length === 1} onClick={() => {
+        setStages(stages.filter((_, index) => i !== index))
+        report(`Removed step ${i + 1}.`)
+      }}>Remove step</button>
+    </div></fieldset>)}
     {list.available.length > 0 && missingAgents.length > 0 && <p role="alert">Replace unavailable agents: {missingAgents.join(', ')}.</p>}
     <div className="workflow-actions"><button className="secondary" disabled={stages.length>=8} onClick={()=>setStages([...stages,fresh()])}>Add step</button>
     <button className="secondary" disabled={!title.trim()} onClick={()=>guard(async()=>{localStorage.setItem('nodal.recipe.'+title,JSON.stringify({task,stages}));library([...new Set([...saved,title])]);report('Workflow saved in this browser.')})}>Save workflow</button>
