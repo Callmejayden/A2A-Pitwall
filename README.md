@@ -158,3 +158,5 @@ For Muse or another desktop harness, register a trusted headless wrapper using t
 Use **Check saved setup** in **Manage connected agents** to verify the instruction file and selected skills. The check also looks for the saved model in local Ollama or checks that the registered CLI executable and working directory are available. A workflow run verifies provider access and actual replies.
 
 Use **Download workflow file** to share the task text, agent IDs, and steps with another Nodal installation. **Import workflow file** opens those settings as a draft. Replace any unavailable agents before running it. The file contains the workflow definition and task text, so review both before sharing.
+
+Use **Test this agent** to send one prompt with the saved model, instructions, and resources. This leaves your workflow draft open so you can continue building it after checking the reply.

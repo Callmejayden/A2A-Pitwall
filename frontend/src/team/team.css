@@ -10,3 +10,4 @@
 .team-link { color: var(--accent); display: inline-block; margin-bottom: 12px; }
 .team [aria-label="Run progress"] ul { padding: 0; list-style: none; }
 .team [aria-label="Run progress"] li { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+.team .test-result { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 10px; }

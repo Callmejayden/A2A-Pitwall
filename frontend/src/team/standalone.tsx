@@ -25,11 +25,46 @@ async function request(url:string, init?:RequestInit) {
   return value
 }
 
+async function execute(task: string, stages: Stage[], onEvent: (event: Exchange) => void) {
+  const response = await fetch('/api/workflows/custom', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ task, stages }),
+    signal: AbortSignal.timeout(190_000),
+  })
+  if (!response.ok || !response.body || !response.headers.get('content-type')?.includes('application/x-ndjson')) {
+    throw Error('Check the workflow host and selected agents, then retry.')
+  }
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
+  let buffer = ''
+  let failedExchange = ''
+  try {
+    while (true) {
+      const chunk = await reader.read()
+      if (chunk.done) break
+      const lines = (buffer + chunk.value).split('\n')
+      buffer = lines.pop() ?? ''
+      for (const line of lines) {
+        const event: Exchange = JSON.parse(line)
+        onEvent(event)
+        if (event.kind === 'exchange_error') failedExchange = event.text
+        if (event.kind === 'failed') throw Error(failedExchange || event.text)
+        if (event.kind === 'complete') return event.text
+      }
+    }
+    throw Error('The connection ended before the result arrived.')
+  } finally {
+    await reader.cancel().catch(() => {})
+  }
+}
+
 function Team() {
   const [list, listAgents] = useState<{agents:string[]; available:string[]}>({agents:[],available:[]})
   const [agent, edit] = useState<Agent>()
   const [selectedAgent, selectAgent] = useState('')
   const [setup, setSetup] = useState('')
+  const [testPrompt, setTestPrompt] = useState('')
+  const [testResult, setTestResult] = useState('')
   const [task, setTask] = useState('Prepare a release note for the updated setup guide.')
   const [stages, setStages] = useState<Stage[]>([fresh()])
   const [title, name] = useState('My first workflow')
@@ -38,7 +73,7 @@ function Team() {
   const [saved, library] = useState<string[]>([])
   const [status, report] = useState('')
   const [trace, log] = useState<Exchange[]>([])
-  const [replies, setReplies] = useState<{agent:string;step:string;text:string}[]>([])
+  const replies = trace.filter(event => event.kind === 'reply' && event.sender?.startsWith('Step '))
   const [busy, lock] = useState(false)
   const [running, setRunning] = useState(false)
   const exchanges = new Map(trace.filter(event => event.requestId && event.sender).map(event => [event.requestId, event]))
@@ -47,7 +82,6 @@ function Team() {
     name(workflow.name)
     setTask(workflow.task)
     setStages(workflow.stages)
-    setReplies([])
     log([])
     report('')
   }
@@ -70,39 +104,25 @@ function Team() {
     if (!agent) return
     const result:Agent = await request(endpoint+'/'+agent.name,{method:'PUT',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({revision:agent.revision,[key]:agent[key]})})
-    setSetup(''); edit({...agent,revision:result.revision}); report('Saved to the agent.')
+    setSetup(''); setTestResult(''); edit({...agent,revision:result.revision}); report('Saved to the agent.')
   }
   function update(i:number,patch:Partial<Stage>) {setStages(stages.map((s,j)=>i===j?{...s,...patch}:s))}
   const missingAgents = [...new Set(stages.flatMap(stage => [...stage.agents, stage.contains && stage.otherwise].filter(Boolean)))].filter(id => !list.available.includes(id!))
   const canRun = task.trim() && list.available.length > 0 && missingAgents.length === 0 &&
     stages.every(stage => stage.agents.length >= 1 && stage.agents.length <= 3)
   async function run() {
-    log([]); setReplies([]); setRunning(true)
+    log([]); setRunning(true)
     try {
-      const response = await fetch('/api/workflows/custom',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({task,stages})})
-      if (!response.ok || !response.body) throw Error('Check the task, steps and selected agents, then retry.')
-      const reader=response.body.pipeThrough(new TextDecoderStream()).getReader()
-      let buffer='', ended=false
-      while(true) {
-        const chunk=await reader.read()
-        if(chunk.done) break
-        const lines=(buffer+chunk.value).split('\n'); buffer=lines.pop() || ''
-        for(const line of lines) {const e: Exchange = JSON.parse(line);log(old=>[...old,e])
-          const {target, sender, text} = e
-          if (e.kind === 'reply' && target && sender?.startsWith('Step ')) {
-            setReplies(old => [...old, {agent:target, step:sender, text}])
-          }
-          if(['complete','failed'].includes(e.kind)){ended=true;report(e.text)}}
-      }
-      if(!ended) throw Error('The connection ended before the result arrived.')
+      const result = await execute(task, stages, event => log(old => [...old, event]))
+      report(result)
     } finally { setRunning(false) }
   }
   return <div className="app"><Topbar active="team"/><main id="workspace-main" className="workflow-page team"><h1>Team workspace</h1>
     <p>Choose who will do the work, describe the task, then run it. Try Publisher first with sample data.</p>
     <fieldset disabled={busy}><legend>Build a workflow</legend>
-    <div className="workflow-actions">{starters.map(t=><button className="secondary" key={t.name} onClick={()=>{setOpened({name:'',revision:0});name(t.name);setTask(t.task);setStages(t.stages);setReplies([]);log([]);report('')}}>{t.name}</button>)}</div>
+    <div className="workflow-actions">{starters.map(t=><button className="secondary" key={t.name} onClick={()=>{setOpened({name:'',revision:0});name(t.name);setTask(t.task);setStages(t.stages);log([]);report('')}}>{t.name}</button>)}</div>
     <label>Open team workflow<select value="" onChange={e=>{const v=shared.find(x=>x.name===e.target.value);if(v) openShared(v)}}><option value="">Choose from the shared library</option>{shared.map(v=><option key={v.name}>{v.name}</option>)}</select></label>
-    <label>Open saved workflow<select value="" onChange={e=>{setOpened({name:'',revision:0});const k=e.target.value;const v=JSON.parse(localStorage.getItem('nodal.recipe.'+k)!);name(k);setTask(v.task);setStages(v.stages);setReplies([]);log([]);report('')}}><option value="">Choose from this browser</option>{saved.map(k=><option key={k}>{k}</option>)}</select></label>
+    <label>Open saved workflow<select value="" onChange={e=>{setOpened({name:'',revision:0});const k=e.target.value;const v=JSON.parse(localStorage.getItem('nodal.recipe.'+k)!);name(k);setTask(v.task);setStages(v.stages);log([]);report('')}}><option value="">Choose from this browser</option>{saved.map(k=><option key={k}>{k}</option>)}</select></label>
     <label>Import workflow file<input type="file" accept=".json,application/json" onChange={event => {
       const file = event.currentTarget.files?.[0]
       event.currentTarget.value = ''
@@ -140,9 +160,9 @@ function Team() {
         <strong>{exchange.sender} · {exchange.target}</strong>
         <span>{exchange.kind === 'reply' ? 'Replied' : exchange.kind === 'exchange_error' ? exchange.text : running ? 'Waiting for reply' : 'No reply'}</span>
       </li>)}</ul>
-    </section>}{replies.length>0 && <section aria-label="Agent replies"><h2>Agent replies</h2><div className="reply-grid">{replies.map((r,i)=><article key={i}><small>{r.step}</small><h3>{r.agent}</h3><p>{r.text}</p></article>)}</div></section>}{trace.length>0 && <details><summary>View run history for this task</summary>{trace.map((t,i)=><p key={i}>+{t.ms} ms · {t.kind} · {t.target} {t.text}</p>)}</details>}
+    </section>}{replies.length>0 && <section aria-label="Agent replies"><h2>Agent replies</h2><div className="reply-grid">{replies.map((r,i)=><article key={i}><small>{r.sender}</small><h3>{r.target}</h3><p>{r.text}</p></article>)}</div></section>}{trace.length>0 && <details><summary>View run history for this task</summary>{trace.map((t,i)=><p key={i}>+{t.ms} ms · {t.kind} · {t.target} {t.text}</p>)}</details>}
     <fieldset disabled={busy}><legend>Manage connected agents</legend>
-    <label>Agent<select value={selectedAgent} onChange={e=>{const id=e.target.value;selectAgent(id);edit(undefined);setSetup('');void guard(async()=>edit(await request(endpoint+'/'+id)))}}><option value="" disabled>Select an agent</option>{list.agents.map(a=><option key={a}>{a}</option>)}</select></label>
+    <label>Agent<select value={selectedAgent} onChange={e=>{const id=e.target.value;selectAgent(id);edit(undefined);setSetup('');setTestResult('');void guard(async()=>edit(await request(endpoint+'/'+id)))}}><option value="" disabled>Select an agent</option>{list.agents.map(a=><option key={a}>{a}</option>)}</select></label>
     {!list.agents.length && <p>Your administrator can connect a local agent using the Team workspace guide in the README.</p>}
     {selectedAgent && <><button className="secondary" onClick={()=>guard(async()=>{
       setSetup('')
@@ -161,7 +181,21 @@ function Team() {
     <label>Language model<input value={agent.settings.model} onChange={e=>edit({...agent,settings:{...agent.settings,model:e.target.value}})}/></label>
     {(['skills','tools','mcp'] as const).map(k=><fieldset key={k}><legend>{{skills:'Skills',tools:'Tools',mcp:'MCP connections'}[k]}</legend>
     {!agent.options[k].length && <small>No options registered.</small>}{agent.options[k].map(v=><label key={v}><input type="checkbox" checked={agent.settings[k].includes(v)} onChange={e=>edit({...agent,settings:{...agent.settings,[k]:e.target.checked?[...agent.settings[k],v]:agent.settings[k].filter(x=>x!==v)}})}/>{v}</label>)}</fieldset>)}
-    <button className="secondary" onClick={()=>guard(()=>save('settings'))}>Apply model and resources</button></>}</fieldset>
+    <button className="secondary" onClick={()=>guard(()=>save('settings'))}>Apply model and resources</button>
+    <fieldset>
+      <legend>Test this agent</legend>
+      <p>Send one prompt using the settings saved on the host.</p>
+      <label>Test prompt<textarea maxLength={8000} value={testPrompt} onChange={e=>setTestPrompt(e.target.value)}/></label>
+      <button className="secondary" disabled={!testPrompt.trim()} onClick={()=>guard(async()=>{
+        setTestResult('Waiting for the agent…')
+        try {
+          setTestResult(await execute(testPrompt, [{...fresh(), agents:[agent.name]}], () => {}))
+        } catch (error) {
+          setTestResult(error instanceof Error ? error.message : 'Agent test failed.')
+        }
+      })}>Send test prompt</button>
+      <p className="test-result" role="status">{testResult}</p>
+    </fieldset></>}</fieldset>
   </main></div>
 }
 createRoot(document.getElementById('root')!).render(<Team/>)
