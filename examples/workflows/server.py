@@ -115,7 +115,7 @@ async def start(request):
     if custom:
         try:
             recipe = Recipe.model_validate(await request.json())
-            if any(a not in AGENTS and a not in REGISTERED for stage in recipe.stages for a in stage.agents):
+            if any(a not in AGENTS and a not in REGISTERED for stage in recipe.stages for a in [*stage.agents, stage.otherwise] if a):
                 raise ValueError("Unknown agent")
         except ValueError:
             return JSONResponse({"error": "Choose 1–8 steps and registered agents."}, status_code=400)

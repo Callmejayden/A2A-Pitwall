@@ -4,3 +4,6 @@
 .team :is(input:not([type=checkbox]),select,textarea) { display: block; width: 100%; padding: 8px; margin-top: 4px; border: 1px solid var(--line-strong); border-radius: 5px; background: var(--canvas); }
 .team .choices { display: flex; flex-wrap: wrap; gap: 12px; }
 .team details p { overflow-wrap: anywhere; }
+.team .reply-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr)); gap:12px; }
+.reply-grid article { padding:16px; background:var(--panel); border:1px solid var(--line); border-radius:8px; }
+.reply-grid p { white-space:pre-wrap; overflow-wrap:anywhere; }

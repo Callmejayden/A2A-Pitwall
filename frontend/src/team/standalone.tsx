@@ -7,8 +7,13 @@ import './team.css'
 
 type Group = 'skills' | 'tools' | 'mcp'
 type Agent = {name:string; instructions:string; revision:string; settings:Record<Group,string[]> & {model:string}; options:Record<Group,string[]>}
-type Stage = {instruction:string; contains:string; agents:string[]}
+type Stage = {otherwise?:string; instruction:string; contains:string; agents:string[]}
 const fresh = (): Stage => ({instruction:'', contains:'', agents:['publisher']})
+const starters = [
+  {name:'Sequential handoff', task:'Summarize the latest lap and publish the finding.', stages:[{...fresh(), agents:['pace-analyst']}, fresh()]},
+  {name:'Coordinator and specialist', task:'Check fuel range', stages:[{...fresh(), contains:'fuel', agents:['fuel-analyst'], otherwise:'pace-analyst'}]},
+  {name:'Parallel team review', task:'Review this stint from both perspectives.', stages:[{...fresh(), agents:['fuel-analyst','pace-analyst']}]},
+]
 const endpoint = '/api/workflows/team/agents'
 async function request(url:string, init?:RequestInit) {
   const response = await fetch(url, init)
@@ -27,6 +32,7 @@ function Team() {
   const [saved, library] = useState<string[]>([])
   const [status, report] = useState('')
   const [trace, log] = useState<string[]>([])
+  const [replies, setReplies] = useState<{agent:string;step:string;text:string}[]>([])
   const [busy, lock] = useState(false)
   useEffect(() => { request(endpoint).then(listAgents).catch(e => report(e.message))
     library(Object.keys(localStorage).filter(k=>k.startsWith('nodal.recipe.')).map(k=>k.slice(13)))
@@ -43,7 +49,7 @@ function Team() {
   }
   function update(i:number,patch:Partial<Stage>) {setStages(stages.map((s,j)=>i===j?{...s,...patch}:s))}
   async function run() {
-    log([])
+    log([]); setReplies([])
     const response = await fetch('/api/workflows/custom',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({task,stages})})
     if (!response.ok || !response.body) throw Error('Check the task, steps and selected agents, then retry.')
     const reader=response.body.pipeThrough(new TextDecoderStream()).getReader()
@@ -53,6 +59,7 @@ function Team() {
       if(chunk.done) break
       const lines=(buffer+chunk.value).split('\n'); buffer=lines.pop() || ''
       for(const line of lines) {const e=JSON.parse(line);log(old=>[...old,`+${e.ms} ms · ${e.kind} · ${e.target || ''} ${e.text}`])
+        if(e.kind==='reply' && e.sender?.startsWith('Step ')) setReplies(old=>[...old,{agent:e.target,step:e.sender,text:e.text}])
         if(['complete','failed'].includes(e.kind)){ended=true;report(e.text)}}
     }
     if(!ended) throw Error('The connection ended before the result arrived.')
@@ -60,18 +67,20 @@ function Team() {
   return <div className="app"><Topbar active="team"/><main id="workspace-main" className="workflow-page team"><h1>Team workspace</h1>
     <p>Choose who will do the work, describe the task, then run it. Try Publisher first with sample data.</p>
     <fieldset disabled={busy}><legend>Build a workflow</legend>
-    <label>Open saved workflow<select value="" onChange={e=>{const k=e.target.value;const v=JSON.parse(localStorage.getItem('nodal.recipe.'+k)!);name(k);setTask(v.task);setStages(v.stages);log([]);report('')}}><option value="">Choose from this browser</option>{saved.map(k=><option key={k}>{k}</option>)}</select></label>
+    <div className="workflow-actions">{starters.map(t=><button className="secondary" key={t.name} onClick={()=>{name(t.name);setTask(t.task);setStages(t.stages);setReplies([]);log([]);report('')}}>{t.name}</button>)}</div>
+    <label>Open saved workflow<select value="" onChange={e=>{const k=e.target.value;const v=JSON.parse(localStorage.getItem('nodal.recipe.'+k)!);name(k);setTask(v.task);setStages(v.stages);setReplies([]);log([]);report('')}}><option value="">Choose from this browser</option>{saved.map(k=><option key={k}>{k}</option>)}</select></label>
     <label>Workflow name<input value={title} onChange={e=>name(e.target.value)}/></label>
     <label>What needs to get done?<textarea value={task} onChange={e=>setTask(e.target.value)}/></label>
     {stages.map((s,i)=><fieldset key={i}><legend>Step {i+1}</legend><p>Selected agents work together in parallel. Their replies become the next step’s input.</p>
     <div className="choices">{list.available.map(a=><label key={a}><input type="checkbox" checked={s.agents.includes(a)} onChange={e=>update(i,{agents:e.target.checked?[...s.agents,a]:s.agents.filter(x=>x!==a)})}/>{a}</label>)}</div>
     <label>Instructions for this step<input value={s.instruction} onChange={e=>update(i,{instruction:e.target.value})}/></label>
     <label>Only run when the input contains<input placeholder="Leave blank to always run" value={s.contains} onChange={e=>update(i,{contains:e.target.value})}/></label>
+    {s.contains && <label>If the phrase is missing<select value={s.otherwise || ''} onChange={e=>update(i,{otherwise:e.target.value})}><option value="">Skip this step</option>{list.available.map(a=><option key={a} value={a}>Ask {a}</option>)}</select></label>}
     {stages.length>1 && <button onClick={()=>setStages(stages.filter((_,j)=>i!==j))}>Remove step</button>}</fieldset>)}
     <div className="workflow-actions"><button className="secondary" disabled={stages.length>=8} onClick={()=>setStages([...stages,fresh()])}>Add step</button>
     <button className="secondary" disabled={!title.trim()} onClick={()=>guard(async()=>{localStorage.setItem('nodal.recipe.'+title,JSON.stringify({task,stages}));library([...new Set([...saved,title])]);report('Workflow saved in this browser.')})}>Save workflow</button>
     <button className="primary" disabled={!task.trim() || stages.some(s=>!s.agents.length || s.agents.length>3) || !list.available.length} onClick={()=>guard(run)}>Run workflow</button></div></fieldset>
-    <p role="status">{busy?'Working…':status}</p>{trace.length>0 && <details><summary>View run history for this task</summary>{trace.map((t,i)=><p key={i}>{t}</p>)}</details>}
+    <p role="status">{busy?'Working…':status}</p>{replies.length>0 && <section aria-label="Agent replies"><h2>Agent replies</h2><div className="reply-grid">{replies.map((r,i)=><article key={i}><small>{r.step}</small><h3>{r.agent}</h3><p>{r.text}</p></article>)}</div></section>}{trace.length>0 && <details><summary>View run history for this task</summary>{trace.map((t,i)=><p key={i}>{t}</p>)}</details>}
     <fieldset disabled={busy}><legend>Manage connected agents</legend>
     <label>Agent<select value={agent?.name || ''} onChange={e=>guard(async()=>edit(await request(endpoint+'/'+e.target.value)))}><option value="" disabled>Select an agent</option>{list.agents.map(a=><option key={a}>{a}</option>)}</select></label>
     {!list.agents.length && <p>Your administrator can connect a local agent using the Team workspace guide in the README.</p>}
