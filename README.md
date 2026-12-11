@@ -179,3 +179,5 @@ uv run --with-requirements examples/workflows/requirements.txt --with-requiremen
 Open **Team workspace** at `http://127.0.0.1:8011/team.html`. Try **Parallel team review** and **Run workflow** to see two sample agents respond. For a live model, start Ollama separately and connect an agent. The workspace is reachable from browsers on the machine running the launcher.
 
 To create a direct Ollama agent in the browser, open **Manage connected agents** and expand **Add a local Ollama agent**. Choose a lowercase name with hyphens, enter an installed model tag, and add instructions. Nodal saves the new agent’s own `agent.md` under its local workspace directory and makes the agent available to workflows immediately.
+
+Set `NODAL_OLLAMA_RESOURCES` to the path of the host’s resources JSON before starting Nodal to make those options available to new browser-created Ollama agents. New agents start with every resource turned off. Choose what they need in the agent settings, then click **Apply model and resources**. Existing registrations keep their saved resource lists.

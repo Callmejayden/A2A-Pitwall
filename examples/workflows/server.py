@@ -108,6 +108,8 @@ async def register_local(request):
         return JSONResponse({"error": "An agent with that name already exists."}, status_code=409)
     except ValueError:
         return JSONResponse({"error": "Use a lowercase agent name with hyphens, a model tag, and up to 32,000 characters of instructions."}, status_code=400)
+    except RuntimeError as error:
+        return JSONResponse({"error": str(error)}, status_code=500)
     except OSError:
         return JSONResponse({"error": "The host could not save the new agent."}, status_code=500)
     name = agent["name"]

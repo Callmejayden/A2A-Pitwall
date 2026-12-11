@@ -10,7 +10,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from starlette.routing import Route
 
-from team_workspace.agents import change, document, invoke, profile, readiness
+from team_workspace.agents import change, create_local, document, invoke, profile, readiness
 from team_workspace.library import workflows
 from team_workspace.recipes import Recipe
 
@@ -38,6 +38,24 @@ class TeamTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(md.read_text(), "Review")
         change("cli-a", dict(revision=agent["revision"], settings={**agent["settings"], "model":"next"}))
         self.assertEqual(await invoke("cli-a", "input", self.fail), "next Review")
+
+    def test_new_local_agent_can_select_approved_resources(self):
+        root = Path(self.temp.name)
+        (root / "brief.md").write_text("Write short briefs.")
+        resources = root / "resources.json"
+        resources.write_text(json.dumps({
+            "skills": {"brief": "brief.md"},
+            "mcp": {"reports": {"url": "http://127.0.0.1:8100/mcp"}},
+            "tools": ["reports__lookup"],
+        }))
+        with patch.dict(os.environ, NODAL_OLLAMA_RESOURCES=str(resources)):
+            agent = create_local("reviewer", "fixture", "Review the brief.")
+        self.assertEqual(agent["options"], {"skills": ["brief"], "mcp": ["reports"], "tools": ["reports__lookup"]})
+        self.assertEqual(agent["settings"]["mcp"], [])
+        changed = change(agent["name"], {"revision": agent["revision"], "settings": {
+            **agent["settings"], "mcp": ["reports"], "skills": ["brief"], "tools": ["reports__lookup"],
+        }})
+        self.assertEqual(changed["settings"]["tools"], ["reports__lookup"])
 
     def test_setup_check_reports_missing_resources_and_accepts_default_ollama_tag(self):
         root = Path(self.temp.name)

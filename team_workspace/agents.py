@@ -49,8 +49,29 @@ def document(name):
                 revision=hashlib.sha256((p.read_text() + instructions).encode()).hexdigest())
 
 
+def load_resources(config: Path | None, adapter: str):
+    options = {"skills": {}, "tools": [], "mcp": {}}
+    if config is None:
+        return options
+    saved = json.loads(config.read_text(encoding="utf-8"))
+    if not isinstance(saved, dict) or not saved.keys() <= options.keys():
+        raise ValueError("Choose a resources file with skills, tools, and mcp entries.")
+    options.update(saved)
+    skills, tools, servers = options["skills"], options["tools"], options["mcp"]
+    if (not isinstance(skills, dict) or not all(isinstance(path, str) for path in skills.values())
+            or not isinstance(tools, list) or not all(isinstance(tool, str) for tool in tools)
+            or not isinstance(servers, dict) or not all(isinstance(server, dict) for server in servers.values())):
+        raise ValueError("Skills and MCP must be objects, and tools must be a list of names.")
+    if adapter in {"codex", "antigravity"} and (servers or tools):
+        raise ValueError("These adapters use CLI-managed tools and MCP.")
+    if adapter == "ollama" and any(not isinstance(server.get("url"), str) for server in servers.values()):
+        raise ValueError("Ollama MCP connections require a streamable HTTP URL.")
+    options["skills"] = {key: str((config.parent / path).resolve(strict=True)) for key, path in skills.items()}
+    return options
+
+
 def create_local(name: str, model: str, instructions: str):
-    """Create a Nodal-managed local profile with no executable or external resources."""
+    """Create a Nodal-managed local profile with resources supplied by its host."""
     key = f"cli-{name}"
     destination = profile(key)
     settings = Settings(model=model).model_dump()
@@ -58,13 +79,18 @@ def create_local(name: str, model: str, instructions: str):
         raise ValueError("Instructions must be under 32,001 characters.")
     if destination.exists():
         raise FileExistsError(key)
+    resources_path = os.environ.get("NODAL_OLLAMA_RESOURCES")
+    try:
+        options = load_resources(Path(resources_path) if resources_path else None, "ollama")
+    except (OSError, ValueError) as error:
+        raise RuntimeError("The host’s Ollama resource file could not be loaded.") from error
     directory = home().resolve() / "managed" / key
     directory.mkdir(mode=0o700, parents=True)
     instruction_file = directory / "agent.md"
     try:
         write(instruction_file, instructions)
         write(destination, json.dumps(dict(adapter="ollama", executable=None, cwd=str(directory),
-            instructions=str(instruction_file), settings=settings, options={"skills": {}, "tools": [], "mcp": {}})))
+            instructions=str(instruction_file), settings=settings, options=options)))
     except OSError:
         instruction_file.unlink(missing_ok=True)
         directory.rmdir()
@@ -191,15 +217,10 @@ def main():
     exe = shutil.which(args.executable) if args.executable else None
     if dest.exists() or (args.adapter != "ollama" and not exe) or not args.instructions.is_file():
         parser.error("Choose a new agent ID, installed executable and existing instruction file.")
-    options = {"skills": {}, "tools": [], "mcp": {}}
-    if args.resources:
-        options.update(json.loads(args.resources.read_text()))
-    for key, path in options["skills"].items():
-        options["skills"][key] = str((args.resources.parent / path).resolve(strict=True))
-    if args.adapter in {"codex", "antigravity"} and (options["mcp"] or options["tools"]):
-        parser.error("These native adapters use CLI-managed tools and MCP. Use a JSON adapter for managed selections.")
-    if args.adapter == "ollama" and any("url" not in cfg for cfg in options["mcp"].values()):
-        parser.error("Ollama MCP connections require a streamable HTTP URL.")
+    try:
+        options = load_resources(args.resources, args.adapter)
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
     write(dest, json.dumps(dict(adapter=args.adapter, executable=str(Path(exe).resolve()) if exe else None,
                                 instructions=str(args.instructions.resolve()), cwd=str(args.instructions.resolve().parent),
                                 settings=Settings(model=args.model).model_dump(), options=options), indent=2))
