@@ -1,0 +1,140 @@
+"""Local administrator registrations and employee-editable agent settings."""
+import argparse
+import asyncio
+import hashlib
+import json
+import os
+import re
+import shutil
+import tempfile
+from pathlib import Path
+
+from pydantic import BaseModel, Field, ConfigDict, ValidationError
+
+
+class Settings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    model: str = Field(min_length=1, max_length=128, pattern=r"^[a-zA-Z0-9][a-zA-Z0-9._:/-]*$")
+    skills: list[str] = Field(default_factory=list, max_length=32)
+    tools: list[str] = Field(default_factory=list, max_length=32)
+    mcp: list[str] = Field(default_factory=list, max_length=16)
+
+
+def home():
+    return Path(os.environ.get("NODAL_TEAM_HOME", Path.home() / ".nodal-team"))
+
+
+def write(path, text):
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=path.parent, mode="w", encoding="utf-8", delete=False) as tmp:
+        tmp.write(text)
+    os.replace(tmp.name, path)
+
+
+def profile(name):
+    if not re.fullmatch(r"cli-[a-z0-9-]{1,48}", name):
+        raise ValueError("Unknown agent")
+    return home() / (name + ".json")
+
+
+def catalog():
+    return {p.stem: json.loads(p.read_text()) for p in home().glob("cli-*.json")}
+
+
+def document(name):
+    p = profile(name)
+    cfg = json.loads(p.read_text())
+    instructions = Path(cfg["instructions"]).read_text(encoding="utf-8")
+    return dict(name=name, instructions=instructions, settings=cfg["settings"], options={k: list(v) for k, v in cfg["options"].items()},
+                revision=hashlib.sha256((p.read_text() + instructions).encode()).hexdigest())
+
+
+def change(name, data):
+    previous = document(name)
+    if data.get("revision") != previous["revision"]:
+        raise ValueError("This agent changed. Reload before saving.")
+    cfg = json.loads(profile(name).read_text())
+    if set(data) == {"revision", "instructions"}:
+        text = data["instructions"]
+        if not isinstance(text, str) or len(text) > 32000:
+            raise ValueError("Instructions must be under 32,001 characters.")
+        write(Path(cfg["instructions"]), text)
+    elif set(data) == {"revision", "settings"}:
+        try:
+            settings = Settings.model_validate(data["settings"]).model_dump()
+        except ValidationError:
+            raise ValueError("Check the model name and selections.") from None
+        for key in ("skills", "mcp", "tools"):
+            if not set(settings[key]) <= set(cfg["options"][key]):
+                raise ValueError("Choose registered resources.")
+        cfg["settings"] = settings
+        write(profile(name), json.dumps(cfg, indent=2))
+    else:
+        raise ValueError("Choose instructions or settings to save.")
+    return document(name)
+
+
+async def invoke(name, message):
+    cfg = json.loads(profile(name).read_text())
+    settings = cfg["settings"]
+    instructions = Path(cfg["instructions"]).read_text()
+    skills = {key: Path(cfg["options"]["skills"][key]).read_text() for key in settings["skills"]}
+    servers = {key: cfg["options"]["mcp"][key] for key in settings["mcp"]}
+    if cfg["adapter"] == "claude":
+        args = ["-p", "--no-session-persistence", "--model", settings["model"],
+                "--strict-mcp-config", "--mcp-config", json.dumps({"mcpServers": servers}),
+                "--tools", ",".join(settings["tools"]), "--append-system-prompt",
+                "\n\n".join([instructions, *skills.values()])]
+        stdin = message
+    else:
+        args = []
+        stdin = json.dumps(dict(prompt=message, instructions=instructions, model=settings["model"],
+                                skills=skills, tools=settings["tools"], mcp=servers))
+    proc = await asyncio.create_subprocess_exec(cfg["executable"], *args, cwd=cfg["cwd"],
+                                               stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+                                               stderr=asyncio.subprocess.DEVNULL)
+    try:
+        async with asyncio.timeout(45):
+            proc.stdin.write(stdin.encode())
+            await proc.stdin.drain()
+            proc.stdin.close()
+            output = bytearray()
+            while block := await proc.stdout.read(8192):
+                output.extend(block)
+                if len(output) > 64000:
+                    raise ValueError("CLI reply exceeded the size limit")
+            if await proc.wait() or not output.strip():
+                raise ValueError("CLI returned no usable reply")
+            return output.decode().strip()
+    finally:
+        if proc.returncode is None:
+            proc.kill()
+            await proc.wait()
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Connect a trusted local agent to Nodal")
+    parser.add_argument("name", help="Agent ID beginning with cli-")
+    parser.add_argument("--executable", required=True)
+    parser.add_argument("--instructions", required=True, type=Path)
+    parser.add_argument("--adapter", choices=["claude", "json"], required=True)
+    parser.add_argument("--model", required=True)
+    parser.add_argument("--resources", type=Path, help="Approved tools, skill files and MCP servers as JSON")
+    args = parser.parse_args()
+    dest = profile(args.name)
+    exe = shutil.which(args.executable)
+    if dest.exists() or not exe or not args.instructions.is_file():
+        parser.error("Choose a new agent ID, installed executable and existing instruction file.")
+    options = {"skills": {}, "tools": [], "mcp": {}}
+    if args.resources:
+        options.update(json.loads(args.resources.read_text()))
+    for key, path in options["skills"].items():
+        options["skills"][key] = str((args.resources.parent / path).resolve(strict=True))
+    write(dest, json.dumps(dict(adapter=args.adapter, executable=str(Path(exe).resolve()),
+                                instructions=str(args.instructions.resolve()), cwd=str(args.instructions.resolve().parent),
+                                settings=Settings(model=args.model).model_dump(), options=options), indent=2))
+    print(f"Registered {args.name}. Restart the workflow host.")
+
+
+if __name__ == "__main__":
+    main()
