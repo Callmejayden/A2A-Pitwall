@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import { downloadWorkflow, readWorkflowFile, type Stage } from './workflowFile'
 import { Topbar } from '../ui/Topbar'
 import '../style.css'
 import '../workflows/workflows.css'
@@ -9,7 +10,6 @@ type Group = 'skills' | 'tools' | 'mcp'
 type Agent = {name:string; instructions:string; revision:string; settings:Record<Group,string[]> & {model:string}; options:Record<Group,string[]>}
 type Exchange = { kind: string; ms: number; text: string; sender?: string; target?: string; requestId?: string }
 type SharedWorkflow = {name:string; revision:number; task:string; stages:Stage[]}
-type Stage = {otherwise?:string; instruction:string; contains:string; agents:string[]}
 const fresh = (): Stage => ({instruction:'', contains:'', agents:['publisher']})
 const starters = [
   {name:'Sequential handoff', task:'Summarize the latest lap and publish the finding.', stages:[{...fresh(), agents:['pace-analyst']}, fresh()]},
@@ -73,6 +73,9 @@ function Team() {
     setSetup(''); edit({...agent,revision:result.revision}); report('Saved to the agent.')
   }
   function update(i:number,patch:Partial<Stage>) {setStages(stages.map((s,j)=>i===j?{...s,...patch}:s))}
+  const missingAgents = [...new Set(stages.flatMap(stage => [...stage.agents, stage.contains && stage.otherwise].filter(Boolean)))].filter(id => !list.available.includes(id!))
+  const canRun = task.trim() && list.available.length > 0 && missingAgents.length === 0 &&
+    stages.every(stage => stage.agents.length >= 1 && stage.agents.length <= 3)
   async function run() {
     log([]); setReplies([]); setRunning(true)
     try {
@@ -100,14 +103,26 @@ function Team() {
     <div className="workflow-actions">{starters.map(t=><button className="secondary" key={t.name} onClick={()=>{setOpened({name:'',revision:0});name(t.name);setTask(t.task);setStages(t.stages);setReplies([]);log([]);report('')}}>{t.name}</button>)}</div>
     <label>Open team workflow<select value="" onChange={e=>{const v=shared.find(x=>x.name===e.target.value);if(v) openShared(v)}}><option value="">Choose from the shared library</option>{shared.map(v=><option key={v.name}>{v.name}</option>)}</select></label>
     <label>Open saved workflow<select value="" onChange={e=>{setOpened({name:'',revision:0});const k=e.target.value;const v=JSON.parse(localStorage.getItem('nodal.recipe.'+k)!);name(k);setTask(v.task);setStages(v.stages);setReplies([]);log([]);report('')}}><option value="">Choose from this browser</option>{saved.map(k=><option key={k}>{k}</option>)}</select></label>
-    <label>Workflow name<input value={title} onChange={e=>name(e.target.value)}/></label>
-    <label>What needs to get done?<textarea value={task} onChange={e=>setTask(e.target.value)}/></label>
+    <label>Import workflow file<input type="file" accept=".json,application/json" onChange={event => {
+      const file = event.currentTarget.files?.[0]
+      event.currentTarget.value = ''
+      if (file) void guard(async () => {
+        const draft = await readWorkflowFile(file)
+        openShared({...draft, revision:0})
+        report('Workflow loaded. Review the steps before running or saving.')
+      })
+    }}/></label>
+    <label>Workflow name<input maxLength={100} value={title} onChange={e=>name(e.target.value)}/></label>
+    <label>What needs to get done?<textarea maxLength={8000} value={task} onChange={e=>setTask(e.target.value)}/></label>
     {stages.map((s,i)=><fieldset key={i}><legend>Step {i+1}</legend><p>Selected agents work together in parallel. Their replies become the next step’s input.</p>
     <div className="choices">{list.available.map(a=><label key={a}><input type="checkbox" checked={s.agents.includes(a)} onChange={e=>update(i,{agents:e.target.checked?[...s.agents,a]:s.agents.filter(x=>x!==a)})}/>{a}</label>)}</div>
-    <label>Instructions for this step<input value={s.instruction} onChange={e=>update(i,{instruction:e.target.value})}/></label>
-    <label>Only run when the input contains<input placeholder="Leave blank to always run" value={s.contains} onChange={e=>update(i,{contains:e.target.value})}/></label>
-    {s.contains && <label>If the phrase is missing<select value={s.otherwise || ''} onChange={e=>update(i,{otherwise:e.target.value})}><option value="">Skip this step</option>{list.available.map(a=><option key={a} value={a}>Ask {a}</option>)}</select></label>}
+    {s.agents.filter(id => list.available.length > 0 && !list.available.includes(id)).map(id =>
+      <button className="secondary" key={id} onClick={() => update(i, {agents:s.agents.filter(agentId => agentId !== id)})}>Remove unavailable agent {id}</button>)}
+    <label>Instructions for this step<input maxLength={1500} value={s.instruction} onChange={e=>update(i,{instruction:e.target.value})}/></label>
+    <label>Only run when the input contains<input maxLength={160} placeholder="Leave blank to always run" value={s.contains} onChange={e=>update(i,{contains:e.target.value})}/></label>
+    {s.contains && <label>If the phrase is missing<select value={s.otherwise || ''} onChange={e=>update(i,{otherwise:e.target.value})}><option value="">Skip this step</option>{s.otherwise && !list.available.includes(s.otherwise) && <option value={s.otherwise}>{s.otherwise} (unavailable)</option>}{list.available.map(a=><option key={a} value={a}>Ask {a}</option>)}</select></label>}
     {stages.length>1 && <button onClick={()=>setStages(stages.filter((_,j)=>i!==j))}>Remove step</button>}</fieldset>)}
+    {list.available.length > 0 && missingAgents.length > 0 && <p role="alert">Replace unavailable agents: {missingAgents.join(', ')}.</p>}
     <div className="workflow-actions"><button className="secondary" disabled={stages.length>=8} onClick={()=>setStages([...stages,fresh()])}>Add step</button>
     <button className="secondary" disabled={!title.trim()} onClick={()=>guard(async()=>{localStorage.setItem('nodal.recipe.'+title,JSON.stringify({task,stages}));library([...new Set([...saved,title])]);report('Workflow saved in this browser.')})}>Save workflow</button>
     <button className="secondary" disabled={!title.trim()} onClick={()=>guard(async()=>{
@@ -115,7 +130,9 @@ function Team() {
         body:JSON.stringify({name:title,revision:title===opened.name?opened.revision:0,task,stages})})
       setOpened(v);setShared(await request('/api/workflows/team/library'));report('Saved to the team library.')
     })}>Save to team library</button>
-    <button className="primary" disabled={!task.trim() || stages.some(s=>!s.agents.length || s.agents.length>3) || !list.available.length} onClick={()=>guard(run)}>Run workflow</button></div></fieldset>
+    <button className="secondary" disabled={!title.trim() || !task.trim() || stages.some(stage => !stage.agents.length || stage.agents.length > 3)}
+      onClick={() => downloadWorkflow({name:title, task, stages})}>Download workflow file</button>
+    <button className="primary" disabled={!canRun} onClick={()=>guard(run)}>Run workflow</button></div></fieldset>
     {opened.name === title && opened.revision > 0 && <a className="team-link" href={`?workflow=${encodeURIComponent(opened.name)}`}>Link to saved workflow</a>}
     <p role="status">{busy?'Working…':status}</p>{exchanges.size > 0 && <section aria-label="Run progress">
       <h2>Run progress</h2>

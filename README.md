@@ -156,3 +156,5 @@ Open **Team workspace** and select **Sequential handoff**, **Coordinator and spe
 For Muse or another desktop harness, register a trusted headless wrapper using the JSON adapter if the product exposes a supported CLI or API. Nodal does not operate desktop app windows.
 
 Use **Check saved setup** in **Manage connected agents** to verify the instruction file and selected skills. The check also looks for the saved model in local Ollama or checks that the registered CLI executable and working directory are available. A workflow run verifies provider access and actual replies.
+
+Use **Download workflow file** to share the task text, agent IDs, and steps with another Nodal installation. **Import workflow file** opens those settings as a draft. Replace any unavailable agents before running it. The file contains the workflow definition and task text, so review both before sharing.
