@@ -22,6 +22,9 @@ function Workflows() {
   const [error, fail] = useState('')
   const [running, busy] = useState(false)
   const { agents, description } = demos[demo]
+  const terminal = events.find(e => e.kind === 'complete' || e.kind === 'failed')
+  const sends = events.filter(e => e.kind === 'send').length
+  const replies = events.filter(e => e.kind === 'reply').length
   const chain = demo === 'sequential'
   const nodes = agents.map((id, i) => ({
     id, data: { label: label(id) }, position: { x: chain ? i * 205 : i ? 245 : 0, y: chain ? 0 : [58, 0, 116][i] },
@@ -74,6 +77,10 @@ function Workflows() {
       <button className="primary" disabled={running} onClick={run}>{running ? 'Running…' : 'Run workflow'}</button></div>
       <div className="workflow-map"><ReactFlow key={demo} nodes={nodes} edges={edges} fitView nodesDraggable={false} nodesConnectable={false} colorMode="dark"><Background /></ReactFlow></div>
     </section>
+    {terminal && <section className="workflow-result" role="status" data-state={terminal.kind}>
+      <small>{terminal.kind === 'complete' ? 'Run complete' : 'Run failed'} · {terminal.ms} ms · {replies} of {sends} replies</small>
+      <h2>{terminal.text}</h2>
+    </section>}
     <h2>Exchange timeline</h2>{error && <p role="alert">{error}</p>}
     {!events.length && !error && <p>{running ? 'Waiting for the first exchange…' : 'Run the workflow to inspect messages and replies.'}</p>}
     <ol role="log">{events.map((e,i) => <li key={i}><time>+{e.ms} ms</time><b>{e.kind}</b><div>

@@ -9,3 +9,7 @@
 .workflow-page li { display: grid; grid-template-columns: 80px 65px minmax(0, 1fr); gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .workflow-page li b { text-transform: capitalize; }
 .workflow-page li small { font-family: var(--mono); }
+
+.workflow-result { margin-block: 18px; padding: 16px 20px; border-inline-start: 3px solid var(--green); background: var(--panel); }
+.workflow-result[data-state=failed] { border-color: #ffaaa3; }
+.workflow-result h2 { margin: 5px 0 0; font-size: 19px; }
